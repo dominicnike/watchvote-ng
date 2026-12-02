@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#008751">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>WatchVote Observer</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <h1>🗳️ WatchVote Observer</h1>
+      <div class="sub" id="who"></div>
+    </div>
+    <span id="net" class="status-pill">Online</span>
+  </header>
+
+  <main class="observer">
+    <!-- Login -->
+    <section id="login" class="card hidden">
+      <h2>Observer login</h2>
+      <form id="login-form">
+        <label for="code">Observer code</label>
+        <input id="code" autocomplete="username" placeholder="e.g. OBS001" required>
+        <label for="pin">PIN</label>
+        <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+        <p><button type="submit">Log in</button></p>
+        <div id="login-msg"></div>
+      </form>
+    </section>
+
+    <div id="app" class="hidden">
+      <div id="flash"></div>
+
+      <!-- Checklist -->
+      <section id="tab-checklist" class="card">
+        <h2>Polling unit checklist</h2>
+        <form id="checklist-form">
+          <label for="phase">Stage</label>
+          <select id="phase"></select>
+          <div id="questions"></div>
+          <div class="gps" data-gps></div>
+          <p><button type="submit">Save checklist</button></p>
+        </form>
+      </section>
+
+      <!-- Incident -->
+      <section id="tab-incident" class="card hidden">
+        <h2>Report an incident</h2>
+        <form id="incident-form">
+          <label for="inc-type">What happened?</label>
+          <select id="inc-type" required></select>
+          <label>Severity</label>
+          <div class="sev">
+            <label><input type="radio" name="severity" value="1" required> Low</label>
+            <label><input type="radio" name="severity" value="2"> Medium</label>
+            <label><input type="radio" name="severity" value="3"> High</label>
+          </div>
+          <label for="inc-desc">Description</label>
+          <textarea id="inc-desc" rows="4" placeholder="Who, what, when. Avoid naming yourself."></textarea>
+          <label for="inc-media">Photo / video / audio evidence</label>
+          <input id="inc-media" type="file" accept="image/*,video/*,audio/*" multiple>
+          <div class="thumbs" id="inc-thumbs"></div>
+          <div class="gps" data-gps></div>
+          <p><button type="submit">Send incident report</button></p>
+        </form>
+      </section>
+
+      <!-- Results -->
+      <section id="tab-results" class="card hidden">
+        <h2>Polling unit result (EC8A)</h2>
+        <p class="muted">Copy the figures exactly as written on the EC8A result sheet, then photograph the sheet.</p>
+        <form id="results-form">
+          <div class="parties">
+            <div><label for="r-reg">Registered voters</label><input id="r-reg" type="number" min="0" inputmode="numeric"></div>
+            <div><label for="r-acc">Accredited voters</label><input id="r-acc" type="number" min="0" inputmode="numeric" required></div>
+            <div><label for="r-rej">Rejected votes</label><input id="r-rej" type="number" min="0" inputmode="numeric" value="0"></div>
+            <div><label for="r-tv">Total valid votes</label><input id="r-tv" type="number" min="0" inputmode="numeric" required></div>
+          </div>
+          <h2 style="margin-top:16px">Votes per party</h2>
+          <div class="parties" id="party-inputs"></div>
+          <div class="msg warn hidden" id="sum-check"></div>
+          <label for="r-media">Photo of EC8A result sheet</label>
+          <input id="r-media" type="file" accept="image/*" capture="environment" multiple required>
+          <div class="thumbs" id="r-thumbs"></div>
+          <div class="gps" data-gps></div>
+          <p><button type="submit">Submit result</button></p>
+        </form>
+      </section>
+
+      <!-- Outbox -->
+      <section id="tab-outbox" class="card hidden">
+        <h2>Outbox</h2>
+        <p class="muted">Reports are saved on this phone first and sent as soon as there is a connection.</p>
+        <div id="outbox-list"></div>
+        <p><button id="sync-now" class="secondary">Sync now</button> <button id="logout" class="secondary">Log out</button></p>
+      </section>
+    </div>
+  </main>
+
+  <nav class="tabs hidden" id="tabs">
+    <button data-tab="checklist" class="active">✅ Checklist</button>
+    <button data-tab="incident">⚠️ Incident</button>
+    <button data-tab="results">🧾 Results</button>
+    <button data-tab="outbox">📤 Outbox <span id="outbox-count"></span></button>
+  </nav>
+
+  <script src="observer.js"></script>
+</body>
+</html>

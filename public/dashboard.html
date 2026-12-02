@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchVote Situation Room</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <h1>📊 WatchVote Situation Room</h1>
+      <div class="sub">Live election observation · <span id="updated">-</span></div>
+    </div>
+    <div class="toolbar" style="margin:0">
+      <span id="live" class="status-pill">● Live</span>
+      <select id="state-filter" title="Filter by state"><option value="">All states</option></select>
+      <button class="secondary small" id="logout">Log out</button>
+    </div>
+  </header>
+
+  <main class="dash">
+    <section class="stats" id="stats"></section>
+
+    <div class="row2">
+      <div class="card">
+        <h2>Polling unit map</h2>
+        <div id="map"></div>
+        <div class="legend">
+          <span style="--c:#9aa5a0">No report</span>
+          <span style="--c:#7fb3e6">Arrived / set up</span>
+          <span style="--c:#1565c0">Open / voting</span>
+          <span style="--c:#008751">Result received</span>
+          <span style="--c:#e69500">Medium incident</span>
+          <span style="--c:#c62828">High-severity incident</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <h2 style="margin:0;flex:1">Incident feed</h2>
+          <select id="inc-status"><option value="">All statuses</option></select>
+          <select id="inc-sev"><option value="">All severities</option><option value="3">High</option><option value="2">Medium</option><option value="1">Low</option></select>
+        </div>
+        <div class="feed" id="feed"></div>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="card">
+        <div class="toolbar">
+          <h2 style="margin:0;flex:1">Result collation</h2>
+          <select id="level">
+            <option value="state">By state</option>
+            <option value="lga">By LGA</option>
+            <option value="ward">By ward</option>
+            <option value="pu">By polling unit</option>
+          </select>
+          <a class="btn" style="padding:6px 10px;font-size:.85rem" data-export="collation">⬇ CSV</a>
+        </div>
+        <div class="table-wrap" id="collation"></div>
+      </div>
+      <div class="card">
+        <h2>Parallel vote tabulation (PVT)</h2>
+        <div id="pvt"></div>
+        <p class="muted">Estimates with 95% confidence intervals (shaded) from polling units reported so far. A real PVT uses a statistically random sample of polling units chosen before election day.</p>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="card">
+        <h2>⚠️ Flagged results</h2>
+        <div class="table-wrap" id="flagged"></div>
+      </div>
+      <div class="card">
+        <h2>Incidents by type</h2>
+        <div id="by-type"></div>
+        <h2 style="margin-top:16px">Reports by channel</h2>
+        <div id="by-channel"></div>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="card">
+        <h2>Latest checklists</h2>
+        <div class="table-wrap" id="checklists"></div>
+      </div>
+      <div class="card">
+        <h2>SMS / USSD log</h2>
+        <div class="table-wrap" id="sms"></div>
+      </div>
+      <div class="card">
+        <h2>INEC public-page watch</h2>
+        <p style="font-size:13px;color:#666;margin-top:-4px">
+          Checks INEC's own public pages (IReV, press releases) the same way a browser visit would — no login,
+          no backend access. Flags outages or content changes for a human to review.
+        </p>
+        <div class="table-wrap" id="irev-watch"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Exports</h2>
+      <div class="toolbar">
+        <a class="btn" data-export="incidents">⬇ Incidents CSV</a>
+        <a class="btn" data-export="results">⬇ Results CSV</a>
+        <a class="btn" data-export="checklists">⬇ Checklists CSV</a>
+        <a class="btn" data-export="collation">⬇ Polling-unit collation CSV</a>
+      </div>
+      <p class="muted">Exports include SHA-256 hashes of every photo/video so evidence can be checked for tampering later.</p>
+    </div>
+  </main>
+
+  <div class="overlay hidden" id="login">
+    <form class="card" id="login-form">
+      <h2>Situation room login</h2>
+      <label for="password">Admin password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <p><button type="submit">Log in</button></p>
+      <div id="login-msg"></div>
+    </form>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

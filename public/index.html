@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchVote NG</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar"><h1>🗳️ WatchVote NG</h1><span class="sub">Election observation platform (prototype)</span></header>
+  <main class="landing">
+    <p>Accredited observers capture everything that happens at their polling unit, from arrival and opening through voting, counting, results (EC8A) and collation. Reports reach a live situation-room dashboard.</p>
+    <div class="grid">
+      <div class="card">
+        <h2>📱 Observer app</h2>
+        <p class="muted">For field observers. Works offline and syncs automatically. Captures GPS, timestamps and photos.</p>
+        <a class="btn" href="observer.html">Open observer app</a>
+      </div>
+      <div class="card">
+        <h2>📊 Situation room</h2>
+        <p class="muted">Live map, incident verification, result collation, parallel vote tabulation (PVT) and exports.</p>
+        <a class="btn" href="dashboard.html">Open dashboard</a>
+      </div>
+    </div>
+    <div class="card">
+      <h2>✉️ SMS reporting</h2>
+      <p class="muted">Observers without data can text coded reports to the gateway number:</p>
+      <pre id="sms" style="white-space:pre-wrap;font-size:.8rem"></pre>
+    </div>
+  </main>
+  <script>
+    fetch('/api/config').then((r) => r.json()).then((c) => { document.getElementById('sms').textContent = c.smsHelp.join('\n'); });
+  </script>
+</body>
+</html>
