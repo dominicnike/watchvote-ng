@@ -31,6 +31,10 @@ const PREFERENCE = {
   Benue: { APC: 0.4, PDP: 0.28, LP: 0.28, ADC: 0.04 },
   Enugu: { LP: 0.78, PDP: 0.1, APC: 0.07, APGA: 0.05 },
 };
+// Generic fallback for any state not explicitly tuned above, so seeding never crashes
+// and every one of the 36 states + FCT gets plausible demo results.
+const DEFAULT_PREFERENCE = { APC: 0.36, PDP: 0.32, LP: 0.22, NNPP: 0.06, ADC: 0.04 };
+const preferenceFor = (state) => PREFERENCE[state] || DEFAULT_PREFERENCE;
 
 const units = db.prepare('SELECT * FROM polling_units').all();
 const observers = db.prepare('SELECT * FROM observers').all();
@@ -92,7 +96,7 @@ for (const pu of units) {
   let valid = accredited - rejected - Math.floor(rand() * 5);
   const votes = {};
   let assigned = 0;
-  const pref = Object.entries(PREFERENCE[pu.state]);
+  const pref = Object.entries(preferenceFor(pu.state));
   pref.forEach(([party, share], i) => {
     const v = i === pref.length - 1 ? valid - assigned : Math.max(0, Math.round(valid * share * (0.8 + rand() * 0.4)));
     votes[party] = Math.max(0, Math.min(v, valid - assigned));
