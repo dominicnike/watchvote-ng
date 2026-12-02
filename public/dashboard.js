@@ -179,6 +179,28 @@ function renderSms(rows) {
       <td style="text-align:left;white-space:normal">${m.ok ? '✅' : '❌'} ${esc(m.reply)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No messages yet.</p>';
 }
 
+let lastAudit = [];
+const AUDIT_LABELS = {
+  flagged_rate: { title: 'Share of results flagged as anomalous, by state', unit: 'rate', count: 'flagged' },
+  incidents_high: { title: 'High-severity incidents, by state', unit: 'count', count: 'incidents_high' },
+  non_reporting_rate: { title: 'Polling units not yet reporting, by state', unit: 'rate', count: 'pus_not_reporting' },
+  conflicts: { title: 'Conflicting observer submissions, by state', unit: 'count', count: 'conflicts' },
+};
+function renderAudit(rows) {
+  const metric = $('#audit-metric').value;
+  const meta = AUDIT_LABELS[metric];
+  const sorted = [...rows].filter((r) => r.state).sort((a, b) => b[metric] - a[metric]);
+  const max = Math.max(0.0001, ...sorted.map((r) => r[metric]));
+  const value = (r) => (meta.unit === 'rate' ? pct(r[metric]) : fmt(r[metric]));
+  $('#audit').innerHTML = `<h3 style="margin:4px 0 10px">${meta.title}</h3>` + (sorted.length
+    ? sorted.map((r) => `<div class="bar-row" style="grid-template-columns:140px 1fr 110px">
+        <span>${esc(r.state)}</span>
+        <div class="bar-track"><div class="bar-fill" style="width:${(r[metric] / max) * 100}%;background:var(--red)"></div></div>
+        <strong>${value(r)} <span class="muted">(${fmt(r[meta.count])}/${fmt(r.results || r.pus_total)})</span></strong>
+      </div>`).join('')
+    : '<p class="muted">No data yet.</p>');
+}
+
 function renderIrevWatch({ enabled, snapshots, alerts }) {
   const status = enabled
     ? '<p style="color:#2e7d32">Watching ON</p>'
@@ -206,7 +228,7 @@ async function refresh() {
   try {
     const st = encodeURIComponent(stateFilter());
     const incQuery = new URLSearchParams({ status: $('#inc-status').value, severity: $('#inc-sev').value, state: stateFilter() });
-    const [summary, units, incidents, collation, pvt, flagged, checklists, smsLog, irevWatch] = await Promise.all([
+    const [summary, units, incidents, collation, pvt, flagged, checklists, smsLog, irevWatch, audit] = await Promise.all([
       api('/api/dashboard/summary'),
       api('/api/dashboard/polling-units'),
       api(`/api/dashboard/incidents?${incQuery}`),
@@ -216,6 +238,7 @@ async function refresh() {
       api('/api/dashboard/checklists'),
       api('/api/dashboard/sms'),
       api('/api/dashboard/irev-watch'),
+      api('/api/dashboard/audit'),
     ]);
     renderStats(summary);
     renderMap(units);
@@ -226,6 +249,8 @@ async function refresh() {
     renderChecklists(checklists);
     renderSms(smsLog);
     renderIrevWatch(irevWatch);
+    lastAudit = audit;
+    renderAudit(lastAudit);
     $('#updated').textContent = `updated ${new Date().toLocaleTimeString()}`;
     if (!$('#state-filter').dataset.filled) {
       const states = [...new Set(units.map((u) => u.state))].sort();
@@ -277,6 +302,7 @@ $('#logout').addEventListener('click', async () => {
 });
 
 ['#state-filter', '#level', '#inc-status', '#inc-sev'].forEach((s) => $(s).addEventListener('change', refresh));
+$('#audit-metric').addEventListener('change', () => renderAudit(lastAudit));
 
 async function start() {
   setExportLinks();

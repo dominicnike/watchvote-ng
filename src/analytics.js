@@ -182,4 +182,50 @@ function smsLog(limit = 100) {
   return db.prepare('SELECT * FROM sms_messages ORDER BY id DESC LIMIT ?').all(limit);
 }
 
-module.exports = { summary, pollingUnitStatus, listIncidents, listResults, listChecklists, latestResults, collation, pvt, smsLog, mediaFor };
+// Ranked-by-state audit metrics, built only from reports this platform has actually collected
+// (never from assumed/external data). Mirrors a "which states look most anomalous" style audit.
+function auditByState() {
+  const byState = new Map();
+  const ensure = (state) => {
+    if (!state) return null;
+    if (!byState.has(state)) {
+      byState.set(state, {
+        state, pus_total: 0, pus_reported: 0, incidents: 0, incidents_high: 0,
+        results: 0, flagged: 0, conflicts: 0,
+      });
+    }
+    return byState.get(state);
+  };
+
+  db.prepare('SELECT state, COUNT(*) AS n FROM polling_units GROUP BY state').all()
+    .forEach((r) => { ensure(r.state).pus_total = r.n; });
+
+  db.prepare(`
+    SELECT p.state AS state, COUNT(DISTINCT p.code) AS n FROM polling_units p
+    WHERE p.code IN (SELECT pu_code FROM checklists UNION SELECT pu_code FROM incidents UNION SELECT pu_code FROM results)
+    GROUP BY p.state`).all()
+    .forEach((r) => { ensure(r.state).pus_reported = r.n; });
+
+  db.prepare(`
+    SELECT p.state AS state, COUNT(*) AS n, SUM(CASE WHEN i.severity = 3 THEN 1 ELSE 0 END) AS high
+    FROM incidents i JOIN polling_units p ON p.code = i.pu_code GROUP BY p.state`).all()
+    .forEach((r) => { const g = ensure(r.state); g.incidents = r.n; g.incidents_high = r.high || 0; });
+
+  for (const r of latestResults()) {
+    const g = ensure(r.state);
+    if (!g) continue;
+    g.results += 1;
+    if (r.flags.length) g.flagged += 1;
+    if (r.conflict) g.conflicts += 1;
+  }
+
+  return [...byState.values()].map((g) => ({
+    ...g,
+    pus_not_reporting: g.pus_total - g.pus_reported,
+    non_reporting_rate: g.pus_total ? (g.pus_total - g.pus_reported) / g.pus_total : 0,
+    flagged_rate: g.results ? g.flagged / g.results : 0,
+    conflict_rate: g.results ? g.conflicts / g.results : 0,
+  }));
+}
+
+module.exports = { summary, pollingUnitStatus, listIncidents, listResults, listChecklists, latestResults, collation, pvt, smsLog, auditByState, mediaFor };

@@ -100,6 +100,23 @@
     </div>
 
     <div class="card">
+      <div class="toolbar">
+        <h2 style="margin:0;flex:1">🔍 Audit — ranked by state</h2>
+        <select id="audit-metric">
+          <option value="flagged_rate">Flagged results (rate)</option>
+          <option value="incidents_high">High-severity incidents (count)</option>
+          <option value="non_reporting_rate">Polling units not reporting (rate)</option>
+          <option value="conflicts">Conflicting observer submissions (count)</option>
+        </select>
+      </div>
+      <p style="font-size:13px;color:#666;margin-top:-4px">
+        Built only from reports this platform has collected — not INEC's internal data. A high bar is a prompt to verify
+        with observers on the ground, not proof of wrongdoing.
+      </p>
+      <div id="audit"></div>
+    </div>
+
+    <div class="card">
       <h2>Exports</h2>
       <div class="toolbar">
         <a class="btn" data-export="incidents">⬇ Incidents CSV</a>

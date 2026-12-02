@@ -208,6 +208,7 @@ route('GET', /^\/api\/dashboard\/collation$/, 'admin', ({ url }) => {
 });
 route('GET', /^\/api\/dashboard\/pvt$/, 'admin', ({ url }) => analytics.pvt({ state: url.searchParams.get('state') || undefined }));
 route('GET', /^\/api\/dashboard\/sms$/, 'admin', () => analytics.smsLog());
+route('GET', /^\/api\/dashboard\/audit$/, 'admin', () => analytics.auditByState());
 
 // Public-page watch: INEC's own published pages (e.g. IReV), fetched the same way
 // a browser would, checked periodically for outages or content changes.
