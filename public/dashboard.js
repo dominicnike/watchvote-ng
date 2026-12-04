@@ -253,10 +253,55 @@ $('#irev-sync').addEventListener('click', async () => {
     if (!s) return;
     renderRealIrevSyncStatus(s);
     if (s.state === 'done' || s.state === 'error') clearInterval(poll);
+    if (s.state === 'done') loadPastElections();
   }, 5000);
 });
 
 // ---------- private rooms ----------
+let pastElections = [];
+function renderPastElections() {
+  const stateSel = $('#past-elections-state').value;
+  const filtered = stateSel ? pastElections.filter((e) => e.state_name === stateSel) : pastElections;
+  if (!filtered.length) { $('#past-elections-list').innerHTML = '<p class="muted">No elections synced yet — use "Real INEC IReV data" below to sync one.</p>'; return; }
+
+  // Group by state, then by year (from election_date), newest year first.
+  const byState = new Map();
+  filtered.forEach((e) => {
+    const year = e.election_date ? new Date(e.election_date).getFullYear() : 'Unknown year';
+    if (!byState.has(e.state_name)) byState.set(e.state_name, new Map());
+    const byYear = byState.get(e.state_name);
+    if (!byYear.has(year)) byYear.set(year, []);
+    byYear.get(year).push(e);
+  });
+
+  const states = [...byState.keys()].sort((a, b) => String(a).localeCompare(String(b)));
+  $('#past-elections-list').innerHTML = states.map((state) => {
+    const byYear = byState.get(state);
+    const years = [...byYear.keys()].sort((a, b) => String(b).localeCompare(String(a)));
+    const yearBlocks = years.map((year) => `
+      <div style="margin:6px 0 10px 12px">
+        <div style="font-weight:600;font-size:.85rem">${esc(year)}</div>
+        <ul style="margin:4px 0 0">
+          ${byYear.get(year).map((e) => `<li>${esc(e.full_name || e.id)}
+            — <a href="real-results.html?election=${encodeURIComponent(e.id)}" target="_blank">results ↗</a>
+            — <a href="archive.html?election=${encodeURIComponent(e.id)}" target="_blank">permanent archive ↗</a></li>`).join('')}
+        </ul>
+      </div>`).join('');
+    return `<div><strong>${esc(state || 'Unknown state')}</strong>${yearBlocks}</div>`;
+  }).join('');
+}
+
+async function loadPastElections() {
+  pastElections = await api('/api/real-irev/elections').catch(() => []);
+  if (!$('#past-elections-state').dataset.filled) {
+    const states = [...new Set(pastElections.map((e) => e.state_name).filter(Boolean))].sort();
+    $('#past-elections-state').insertAdjacentHTML('beforeend', states.map((s) => `<option>${esc(s)}</option>`).join(''));
+    $('#past-elections-state').dataset.filled = '1';
+  }
+  renderPastElections();
+}
+$('#past-elections-state').addEventListener('change', renderPastElections);
+
 async function loadRooms() {
   const rooms = await api('/api/rooms').catch(() => []);
   $('#rooms-list').innerHTML = rooms.length
@@ -371,6 +416,7 @@ async function start() {
   setExportLinks();
   connectStream();
   loadRealIrevTypes();
+  loadPastElections();
   loadRooms();
   await refresh();
 }

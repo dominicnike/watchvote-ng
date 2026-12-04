@@ -90,6 +90,17 @@
         <div class="table-wrap" id="sms"></div>
       </div>
       <div class="card">
+        <h2>📜 Past elections</h2>
+        <p style="font-size:13px;color:#666;margin-top:-4px">
+          Every election this platform has synced from INEC's real IReV data, grouped by state and year. Each one has
+          a live results view and a permanent archive page that never changes once synced.
+        </p>
+        <div class="toolbar">
+          <select id="past-elections-state"><option value="">All states</option></select>
+        </div>
+        <div id="past-elections-list" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
         <h2>🧾 Real INEC IReV data</h2>
         <p style="font-size:13px;color:#666;margin-top:-4px">
           Pulls real results straight from INEC's own public IReV API (<code>inecelectionresults.ng</code>) — the same
