@@ -256,6 +256,32 @@ $('#irev-sync').addEventListener('click', async () => {
   }, 5000);
 });
 
+// ---------- private rooms ----------
+async function loadRooms() {
+  const rooms = await api('/api/rooms').catch(() => []);
+  $('#rooms-list').innerHTML = rooms.length
+    ? `<table><thead><tr><th>Name</th><th>Access code</th><th>Paid</th><th>Created</th><th></th></tr></thead><tbody>
+        ${rooms.map((r) => `<tr>
+          <td style="text-align:left">${esc(r.name)}</td>
+          <td><code>${esc(r.access_code)}</code></td>
+          <td>${r.is_paid ? 'Yes' : '-'}</td>
+          <td>${new Date(r.created_at).toLocaleString()}</td>
+          <td><a class="btn" style="padding:4px 8px;font-size:.8rem" href="room.html?code=${encodeURIComponent(r.access_code)}" target="_blank">Open ↗</a></td>
+        </tr>`).join('')}
+      </tbody></table>`
+    : '<p class="muted">No rooms yet.</p>';
+}
+
+$('#room-create').addEventListener('click', async () => {
+  const name = $('#room-name').value.trim();
+  if (!name) return;
+  const isPaid = $('#room-paid').checked;
+  await api('/api/rooms', { method: 'POST', body: JSON.stringify({ name, isPaid }) }).catch((err) => { alert(err.message); return null; });
+  $('#room-name').value = '';
+  $('#room-paid').checked = false;
+  await loadRooms();
+});
+
 // ---------- data loading ----------
 let refreshing = false;
 let pending = false;
@@ -345,6 +371,7 @@ async function start() {
   setExportLinks();
   connectStream();
   loadRealIrevTypes();
+  loadRooms();
   await refresh();
 }
 

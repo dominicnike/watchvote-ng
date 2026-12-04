@@ -11,6 +11,7 @@ const analytics = require('./src/analytics');
 const sms = require('./src/sms');
 const irevWatch = require('./src/irev-watch');
 const irevData = require('./src/irev-data');
+const rooms = require('./src/rooms');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
@@ -236,8 +237,49 @@ route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/overview$/, null, ({ ma
   return overview;
 });
 route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/polling-units$/, null, ({ match, url }) =>
-  irevData.listPollingUnits(match[1], { lgaName: url.searchParams.get('lga') || undefined, limit: Math.min(Number(url.searchParams.get('limit')) || 500, 2000) }));
+  irevData.listPollingUnits(match[1], {
+    lgaName: url.searchParams.get('lga') || undefined,
+    q: url.searchParams.get('q') || undefined,
+    limit: Math.min(Number(url.searchParams.get('limit')) || 500, 2000),
+  }));
 route('GET', /^\/api\/real-irev\/polling-units\/(.+)\/history$/, null, ({ match }) => irevData.documentHistory(match[1]));
+route('GET', /^\/api\/real-irev\/polling-units\/(.+)\/dossier$/, null, ({ match }) => {
+  const dossier = irevData.pollingUnitDossier(match[1]);
+  if (!dossier) throw new HttpError(404, 'Polling unit not found');
+  return dossier;
+});
+route('GET', /^\/api\/real-irev\/polling-units\/(.+)\/notes$/, null, ({ match }) => irevData.listReviewerNotes(match[1]));
+route('POST', /^\/api\/real-irev\/polling-units\/(.+)\/notes$/, 'admin', ({ match, body }) =>
+  irevData.addReviewerNote(match[1], body.author || 'admin', body.note || ''));
+
+// Item #4: a permanent, shareable archive record for one election, resolved
+// by either its real IReV id or a stable human-readable slug of its name.
+route('GET', /^\/api\/real-irev\/archive\/([^/]+)$/, null, ({ match }) => {
+  const archive = irevData.electionArchive(decodeURIComponent(match[1]));
+  if (!archive) throw new HttpError(404, 'No archived election matches that id/slug.');
+  return archive;
+});
+
+// Private rooms (item #5): access-code-gated spaces for a campaign/party to
+// keep their own notes alongside the same public IReV facts. No billing is
+// wired up here — see src/rooms.js for what "is_paid" does/doesn't do yet.
+route('POST', /^\/api\/rooms$/, 'admin', ({ body }) => rooms.createRoom({ name: body.name, isPaid: !!body.isPaid, createdBy: 'admin' }));
+route('GET', /^\/api\/rooms$/, 'admin', () => rooms.listRooms());
+route('GET', /^\/api\/rooms\/([A-Z0-9]+)$/, null, ({ match }) => {
+  const room = rooms.getRoomByCode(match[1]);
+  if (!room) throw new HttpError(404, 'Invalid access code');
+  return room;
+});
+route('GET', /^\/api\/rooms\/([A-Z0-9]+)\/notes$/, null, ({ match }) => {
+  const room = rooms.getRoomByCode(match[1]);
+  if (!room) throw new HttpError(404, 'Invalid access code');
+  return rooms.listRoomNotes(room.id);
+});
+route('POST', /^\/api\/rooms\/([A-Z0-9]+)\/notes$/, null, ({ match, body }) => {
+  const room = rooms.getRoomByCode(match[1]);
+  if (!room) throw new HttpError(404, 'Invalid access code');
+  return rooms.addRoomNote(room.id, { electionId: body.electionId, pollingUnitId: body.pollingUnitId, author: body.author, note: body.note });
+});
 
 route('POST', /^\/api\/real-irev\/sync$/, 'admin', ({ body }) => {
   const electionId = String(body.electionId || '').trim();

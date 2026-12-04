@@ -37,14 +37,38 @@
     <div class="card hidden" id="overview-card">
       <h2 id="overview-title">Election overview</h2>
       <div class="stats" id="overview-stats"></div>
+      <p style="margin-top:10px"><a id="archive-link" href="#" target="_blank" rel="noopener">📜 Open the permanent public archive page for this election →</a></p>
       <h3 style="margin-top:16px">Coverage by LGA</h3>
       <div class="table-wrap"><table id="lga-table"><thead><tr><th>LGA</th><th>Polling units</th><th>Uploaded</th><th>Coverage</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div class="card hidden" id="search-card">
+      <h2>🔎 Find a polling unit</h2>
+      <p class="muted">Search every polling unit in this election by its PU code, name, ward or LGA — all 36 states + FCT, every LGA and ward that INEC's own portal lists.</p>
+      <form id="pu-search-form" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="pu-search-q" type="text" placeholder="e.g. PU code, polling unit name, ward or LGA" style="flex:1;min-width:220px">
+        <button class="btn" type="submit">Search</button>
+      </form>
+      <div class="table-wrap" style="margin-top:12px">
+        <table id="pu-table">
+          <thead><tr><th>PU code</th><th>Polling unit</th><th>Ward</th><th>LGA</th><th>Document</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card hidden" id="dup-card">
       <h2>⚠️ Duplicate result images</h2>
       <p class="muted">Polling units in this election whose uploaded result document is identical to another polling unit's.</p>
       <div id="dup-list"></div>
+    </div>
+
+    <div class="card hidden" id="dossier-card">
+      <h2 id="dossier-title">Polling unit dossier</h2>
+      <div id="dossier-body"></div>
+      <h3 style="margin-top:14px">Reviewer notes</h3>
+      <p class="muted" style="font-size:.85rem">Notes are added by WatchVote NG admins/reviewers and are meant to be tribunal-usable — each one is timestamped and kept forever alongside the document history.</p>
+      <div id="dossier-notes"></div>
     </div>
   </main>
 

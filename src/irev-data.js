@@ -254,7 +254,15 @@ function electionOverview(electionId) {
   return { election, lgas: byLga, duplicateFlags: duplicateFlags(electionId) };
 }
 
-function listPollingUnits(electionId, { lgaName, limit = 500 } = {}) {
+function listPollingUnits(electionId, { lgaName, q, limit = 500 } = {}) {
+  if (q && q.trim()) {
+    const like = `%${q.trim()}%`;
+    return db.prepare(`
+      SELECT * FROM real_irev_polling_units
+      WHERE election_id = ? AND (pu_code LIKE ? OR pu_name LIKE ? OR ward_name LIKE ? OR lga_name LIKE ?)
+      ORDER BY lga_name, ward_name, pu_code LIMIT ?
+    `).all(electionId, like, like, like, like, limit);
+  }
   if (lgaName) {
     return db.prepare(`
       SELECT * FROM real_irev_polling_units WHERE election_id = ? AND lga_name = ? ORDER BY ward_name, pu_code LIMIT ?
@@ -267,7 +275,61 @@ function documentHistory(pollingUnitId) {
   return db.prepare('SELECT * FROM real_irev_document_history WHERE polling_unit_id = ? ORDER BY id DESC').all(pollingUnitId);
 }
 
+const insertNote = db.prepare(`
+  INSERT INTO real_irev_reviewer_notes (polling_unit_id, author, note, created_at) VALUES (?, ?, ?, ?)
+`);
+function addReviewerNote(pollingUnitId, author, note) {
+  const trimmed = String(note || '').trim();
+  if (!trimmed) throw new Error('note text is required');
+  const now = new Date().toISOString();
+  insertNote.run(pollingUnitId, String(author || 'admin').trim() || 'admin', trimmed, now);
+  return listReviewerNotes(pollingUnitId);
+}
+function listReviewerNotes(pollingUnitId) {
+  return db.prepare('SELECT * FROM real_irev_reviewer_notes WHERE polling_unit_id = ? ORDER BY id DESC').all(pollingUnitId);
+}
+
+// A single, tribunal-usable bundle for one polling unit: the current record,
+// every prior document version (replacement history), and reviewer notes.
+function pollingUnitDossier(pollingUnitId) {
+  const pollingUnit = db.prepare('SELECT * FROM real_irev_polling_units WHERE id = ?').get(pollingUnitId);
+  if (!pollingUnit) return null;
+  return { pollingUnit, history: documentHistory(pollingUnitId), notes: listReviewerNotes(pollingUnitId) };
+}
+
+// Deterministic, URL-safe slug for a permanent archive page, e.g.
+// "Governorship election - 2026-06-20 - EKITI" -> "governorship-election-2026-06-20-ekiti".
+function slugify(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+// Resolves either a real IReV election id or its slug (item #4: permanent
+// post-election archive pages get a stable, human-readable URL).
+function findElectionBySlugOrId(slugOrId) {
+  if (/^[a-f0-9]{24}$/i.test(slugOrId)) {
+    const byId = db.prepare('SELECT * FROM real_irev_elections WHERE id = ?').get(slugOrId);
+    if (byId) return byId;
+  }
+  const all = db.prepare('SELECT * FROM real_irev_elections').all();
+  return all.find((e) => slugify(e.full_name) === slugOrId) || null;
+}
+
+// A permanent archive record for one election: overview stats, full LGA
+// breakdown, duplicate flags, and the complete polling-unit list (capped) so
+// the page stands on its own as a lasting public record, like Mundx's
+// per-election archive pages.
+function electionArchive(slugOrId) {
+  const election = findElectionBySlugOrId(slugOrId);
+  if (!election) return null;
+  const overview = electionOverview(election.id);
+  return { ...overview, slug: slugify(election.full_name), pollingUnits: listPollingUnits(election.id, { limit: 5000 }) };
+}
+
 module.exports = {
   API_BASE, listElectionTypes, listElections, listLgasWithWards, listWardPollingUnits,
   syncElection, duplicateFlags, listElectionSummaries, electionOverview, listPollingUnits, documentHistory,
+  addReviewerNote, listReviewerNotes, pollingUnitDossier, slugify, findElectionBySlugOrId, electionArchive,
 };

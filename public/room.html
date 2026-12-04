@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchVote NG — Private room</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <h1>🔒 Private room</h1>
+      <div class="sub">An access-code-gated space for your team's own notes, next to the same public IReV facts</div>
+    </div>
+    <a class="btn" style="padding:6px 10px;font-size:.85rem" href="real-results.html">← Live results</a>
+  </header>
+
+  <main class="landing">
+    <div class="card" id="join-card">
+      <h2>Enter your access code</h2>
+      <form id="join-form" style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="access-code" type="text" placeholder="e.g. AB12CD34" style="flex:1;min-width:200px" autocapitalize="characters">
+        <button class="btn" type="submit">Enter room</button>
+      </form>
+      <p class="muted" style="font-size:.85rem;margin-top:8px">Don't have a code? An admin creates rooms from the situation-room dashboard.</p>
+    </div>
+
+    <div class="card hidden" id="room-card">
+      <h2 id="room-name"></h2>
+      <p class="muted" id="room-meta"></p>
+
+      <h3>Add a note</h3>
+      <form id="note-form">
+        <label>Election id (optional)</label>
+        <input id="note-election" type="text" placeholder="real IReV election id, if this note is about a specific election">
+        <label>Polling unit id (optional)</label>
+        <input id="note-pu" type="text" placeholder="polling unit id, if this note is about a specific PU">
+        <label>Your name</label>
+        <input id="note-author" type="text" placeholder="e.g. Agent X, Campaign Y">
+        <label>Note</label>
+        <textarea id="note-text" rows="3" placeholder="What did you observe?"></textarea>
+        <button class="btn" type="submit" style="margin-top:10px">Post note</button>
+      </form>
+
+      <h3 style="margin-top:18px">Room notes</h3>
+      <div id="notes-list"></div>
+    </div>
+  </main>
+
+  <script src="room.js"></script>
+</body>
+</html>

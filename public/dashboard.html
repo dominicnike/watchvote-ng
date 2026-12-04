@@ -106,6 +106,20 @@
         <p style="margin-top:8px"><a class="btn" style="padding:6px 10px;font-size:.85rem" href="real-results.html" target="_blank">Open public results view ↗</a></p>
       </div>
       <div class="card">
+        <h2>🔒 Private rooms</h2>
+        <p style="font-size:13px;color:#666;margin-top:-4px">
+          Create an access-code-gated space for a specific campaign/party/newsroom to keep its own notes next to the
+          same public IReV facts. No payment is processed here — "paid" is just a label until a payment gateway
+          (e.g. Paystack/Flutterwave) is wired up.
+        </p>
+        <div class="toolbar">
+          <input id="room-name" type="text" placeholder="Room name, e.g. Campaign X war room" style="flex:1;min-width:200px" />
+          <label style="display:flex;align-items:center;gap:4px;font-weight:400;margin:0"><input id="room-paid" type="checkbox" style="width:auto" /> Paid tier (label only)</label>
+          <button class="secondary small" id="room-create">Create room</button>
+        </div>
+        <div class="table-wrap" id="rooms-list" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
         <h2>INEC public-page watch</h2>
         <p style="font-size:13px;color:#666;margin-top:-4px">
           Checks INEC's own public pages (IReV, press releases) the same way a browser visit would — no login,

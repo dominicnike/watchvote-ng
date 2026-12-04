@@ -167,6 +167,38 @@ CREATE TABLE IF NOT EXISTS real_irev_document_history (
 CREATE INDEX IF NOT EXISTS idx_real_irev_pu_election ON real_irev_polling_units(election_id);
 CREATE INDEX IF NOT EXISTS idx_real_irev_pu_hash ON real_irev_polling_units(election_id, document_hash);
 CREATE INDEX IF NOT EXISTS idx_real_irev_history_pu ON real_irev_document_history(polling_unit_id);
+-- Reviewer notes on a real polling unit's document trail (item #3): a human,
+-- tribunal-usable annotation trail layered on top of the hash/history facts.
+CREATE TABLE IF NOT EXISTS real_irev_reviewer_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  polling_unit_id TEXT NOT NULL REFERENCES real_irev_polling_units(id),
+  author TEXT NOT NULL,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_real_irev_notes_pu ON real_irev_reviewer_notes(polling_unit_id);
+-- Private "rooms" (item #5): an access-code-gated space a campaign/party can
+-- use to keep their own running commentary on the same public IReV facts.
+-- No payment processing lives here yet -- is_paid just marks intent so a
+-- payment gateway (e.g. Paystack/Flutterwave) can be wired on top later.
+CREATE TABLE IF NOT EXISTS private_rooms (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  access_code TEXT UNIQUE NOT NULL,
+  is_paid INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS private_room_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  room_id TEXT NOT NULL REFERENCES private_rooms(id),
+  election_id TEXT,
+  polling_unit_id TEXT,
+  author TEXT,
+  note TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_private_room_notes_room ON private_room_notes(room_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_irev_snapshots_url ON irev_snapshots(url, fetched_at);
 CREATE INDEX IF NOT EXISTS idx_checklists_pu ON checklists(pu_code);
 CREATE INDEX IF NOT EXISTS idx_incidents_pu ON incidents(pu_code);
