@@ -313,6 +313,45 @@ function listElectionSummaries() {
   return db.prepare('SELECT * FROM real_irev_elections ORDER BY last_synced_at DESC').all();
 }
 
+// Rolls up every synced election of one category (e.g. "Presidential
+// election") across all 36 states + FCT so patterns can be compared
+// state-by-state — same idea as Mundx's statewide/national archive view, but
+// built only from coverage facts (PUs expected/uploaded, duplicate-image
+// flags) we actually have. We deliberately do NOT show party vote tallies
+// here: INEC's public IReV API only exposes scanned result-sheet images, not
+// pre-parsed vote figures, so any "who's leading" number would have to come
+// from OCR-ing handwritten/scanned forms — a real accuracy risk for an
+// election app. That remains a clearly-labelled future phase, not this view.
+function nationalCoverage(electionType) {
+  const rows = db.prepare('SELECT * FROM real_irev_elections WHERE election_type = ? ORDER BY state_name').all(electionType);
+  const states = rows.map((e) => {
+    const dupes = duplicateFlags(e.id);
+    const coveragePct = e.pu_expected > 0 ? (e.pu_uploaded / e.pu_expected) * 100 : 0;
+    return {
+      id: e.id,
+      state_name: e.state_name,
+      full_name: e.full_name,
+      election_date: e.election_date,
+      pu_expected: e.pu_expected,
+      pu_uploaded: e.pu_uploaded,
+      coverage_pct: Math.round(coveragePct * 10) / 10,
+      duplicate_groups: dupes.length,
+      duplicate_pus: dupes.reduce((n, g) => n + g.polling_units.length, 0),
+      last_synced_at: e.last_synced_at,
+    };
+  }).sort((a, b) => b.coverage_pct - a.coverage_pct);
+  const totals = states.reduce((acc, s) => {
+    acc.pu_expected += s.pu_expected;
+    acc.pu_uploaded += s.pu_uploaded;
+    acc.duplicate_groups += s.duplicate_groups;
+    acc.duplicate_pus += s.duplicate_pus;
+    return acc;
+  }, { pu_expected: 0, pu_uploaded: 0, duplicate_groups: 0, duplicate_pus: 0 });
+  totals.coverage_pct = totals.pu_expected > 0 ? Math.round((totals.pu_uploaded / totals.pu_expected) * 1000) / 10 : 0;
+  totals.states_synced = states.length;
+  return { election_type: electionType, states, totals };
+}
+
 function electionOverview(electionId) {
   const election = db.prepare('SELECT * FROM real_irev_elections WHERE id = ?').get(electionId);
   if (!election) return null;
@@ -401,5 +440,5 @@ module.exports = {
   API_BASE, listElectionTypes, listElections, listLgasWithWards, listWardPollingUnits,
   syncElection, duplicateFlags, listElectionSummaries, electionOverview, listPollingUnits, documentHistory,
   addReviewerNote, listReviewerNotes, pollingUnitDossier, slugify, findElectionBySlugOrId, electionArchive,
-  archiveNow, archivedDocumentInfo,
+  archiveNow, archivedDocumentInfo, nationalCoverage,
 };

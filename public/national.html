@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchVote NG — National patterns</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <h1>🇳🇬 National / general-election patterns</h1>
+      <div class="sub">Public, no login — state-by-state coverage for one election category, sourced live from INEC's IReV portal</div>
+    </div>
+    <a class="btn" style="padding:6px 10px;font-size:.85rem" href="index.html">← WatchVote NG home</a>
+  </header>
+
+  <main class="landing" style="max-width:1100px">
+    <div class="card">
+      <p>
+        Pick an election category (e.g. Presidential, Governorship, Senatorial) to compare every state WatchVote NG
+        has synced from <a href="https://www.inecelectionresults.ng/" target="_blank" rel="noopener">INEC's own public IReV portal</a>
+        side by side — same idea as a nationwide "final archive" view.
+      </p>
+      <p class="muted">
+        <strong>Honesty note:</strong> INEC's public IReV API only publishes scanned result-sheet <em>images</em>, not
+        pre-parsed vote figures. So this page shows real, checkable coverage facts (polling units expected vs. uploaded,
+        duplicate result-image flags) — it does not show party vote percentages or a "leading party" number, because we
+        have no reliable source for those without OCR-ing handwritten forms, which risks showing wrong figures as if
+        official. Open any state below to see its real uploaded documents yourself.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <select id="type-select"><option value="">Choose an election category…</option></select>
+      </div>
+      <div id="totals" class="stats" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card hidden" id="states-card">
+      <h2>Coverage by state</h2>
+      <p class="muted">Sorted by result-document coverage, highest first. Each bar is % of expected polling units that have an uploaded result document.</p>
+      <div id="states-list"></div>
+    </div>
+  </main>
+
+  <script src="national.js"></script>
+</body>
+</html>

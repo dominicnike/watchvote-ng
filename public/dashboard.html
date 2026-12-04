@@ -6,6 +6,7 @@
   <title>WatchVote Situation Room</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
 </head>
 <body>
   <header class="bar">
@@ -96,7 +97,10 @@
           a live results view and a permanent archive page that never changes once synced.
         </p>
         <div class="toolbar">
+          <select id="past-elections-type"><option value="">All categories</option></select>
           <select id="past-elections-state"><option value="">All states</option></select>
+          <select id="past-elections-year"><option value="">All years</option></select>
+          <a class="btn" style="padding:6px 10px;font-size:.85rem" href="national.html" target="_blank">🇳🇬 National/presidential patterns ↗</a>
         </div>
         <div id="past-elections-list" style="margin-top:8px"></div>
       </div>

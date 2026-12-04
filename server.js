@@ -231,6 +231,11 @@ route('GET', /^\/api\/real-irev\/elections$/, null, async ({ url }) => {
   if (typeId) return irevData.listElections(typeId);
   return irevData.listElectionSummaries();
 });
+route('GET', /^\/api\/real-irev\/national-coverage$/, null, ({ url }) => {
+  const type = url.searchParams.get('type');
+  if (!type) throw new HttpError(400, 'type query param required');
+  return irevData.nationalCoverage(type);
+});
 route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/overview$/, null, ({ match }) => {
   const overview = irevData.electionOverview(match[1]);
   if (!overview) throw new HttpError(404, 'That election has not been synced yet. Ask an admin to sync it first.');

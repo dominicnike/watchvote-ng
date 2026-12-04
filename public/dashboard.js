@@ -259,10 +259,27 @@ $('#irev-sync').addEventListener('click', async () => {
 
 // ---------- private rooms ----------
 let pastElections = [];
+let electionTypeNameById = new Map(); // _id or election_type_id -> human name
+
+function categoryNameFor(e) {
+  if (!e.election_type) return 'Uncategorised';
+  return electionTypeNameById.get(e.election_type) || e.election_type;
+}
+
 function renderPastElections() {
   const stateSel = $('#past-elections-state').value;
-  const filtered = stateSel ? pastElections.filter((e) => e.state_name === stateSel) : pastElections;
-  if (!filtered.length) { $('#past-elections-list').innerHTML = '<p class="muted">No elections synced yet — use "Real INEC IReV data" below to sync one.</p>'; return; }
+  const typeSel = $('#past-elections-type').value;
+  const yearSel = $('#past-elections-year').value;
+  const filtered = pastElections.filter((e) => {
+    if (stateSel && e.state_name !== stateSel) return false;
+    if (typeSel && e.election_type !== typeSel) return false;
+    if (yearSel) {
+      const year = e.election_date ? String(new Date(e.election_date).getFullYear()) : 'Unknown year';
+      if (year !== yearSel) return false;
+    }
+    return true;
+  });
+  if (!filtered.length) { $('#past-elections-list').innerHTML = '<p class="muted">No elections match those filters yet — use "Real INEC IReV data" below to sync one.</p>'; return; }
 
   // Group by state, then by year (from election_date), newest year first.
   const byState = new Map();
@@ -282,7 +299,7 @@ function renderPastElections() {
       <div style="margin:6px 0 10px 12px">
         <div style="font-weight:600;font-size:.85rem">${esc(year)}</div>
         <ul style="margin:4px 0 0">
-          ${byYear.get(year).map((e) => `<li>${esc(e.full_name || e.id)}
+          ${byYear.get(year).map((e) => `<li>${esc(e.full_name || e.id)} <span class="badge">${esc(categoryNameFor(e))}</span>
             — <a href="real-results.html?election=${encodeURIComponent(e.id)}" target="_blank">results ↗</a>
             — <a href="archive.html?election=${encodeURIComponent(e.id)}" target="_blank">permanent archive ↗</a></li>`).join('')}
         </ul>
@@ -293,14 +310,37 @@ function renderPastElections() {
 
 async function loadPastElections() {
   pastElections = await api('/api/real-irev/elections').catch(() => []);
+  if (!electionTypeNameById.size) {
+    const types = await api('/api/real-irev/election-types').catch(() => []);
+    types.forEach((t) => {
+      if (t._id) electionTypeNameById.set(t._id, t.name);
+      if (t.election_type_id) electionTypeNameById.set(t.election_type_id, t.name);
+    });
+  }
   if (!$('#past-elections-state').dataset.filled) {
     const states = [...new Set(pastElections.map((e) => e.state_name).filter(Boolean))].sort();
     $('#past-elections-state').insertAdjacentHTML('beforeend', states.map((s) => `<option>${esc(s)}</option>`).join(''));
     $('#past-elections-state').dataset.filled = '1';
   }
+  if (!$('#past-elections-type').dataset.filled) {
+    const typeIds = [...new Set(pastElections.map((e) => e.election_type).filter(Boolean))];
+    const options = typeIds
+      .map((id) => ({ id, name: electionTypeNameById.get(id) || id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    $('#past-elections-type').insertAdjacentHTML('beforeend', options.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join(''));
+    $('#past-elections-type').dataset.filled = '1';
+  }
+  if (!$('#past-elections-year').dataset.filled) {
+    const years = [...new Set(pastElections.map((e) => e.election_date ? new Date(e.election_date).getFullYear() : 'Unknown year'))]
+      .sort((a, b) => String(b).localeCompare(String(a)));
+    $('#past-elections-year').insertAdjacentHTML('beforeend', years.map((y) => `<option value="${esc(y)}">${esc(y)}</option>`).join(''));
+    $('#past-elections-year').dataset.filled = '1';
+  }
   renderPastElections();
 }
 $('#past-elections-state').addEventListener('change', renderPastElections);
+$('#past-elections-type').addEventListener('change', renderPastElections);
+$('#past-elections-year').addEventListener('change', renderPastElections);
 
 async function loadRooms() {
   const rooms = await api('/api/rooms').catch(() => []);
