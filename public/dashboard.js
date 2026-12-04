@@ -219,6 +219,43 @@ function renderIrevWatch({ enabled, snapshots, alerts }) {
     <table><thead><tr><th>Time</th><th>Page</th><th>Kind</th><th>Detail</th></tr></thead><tbody>${alertRows}</tbody></table>`;
 }
 
+function renderRealIrevSyncStatus(s) {
+  if (!s || s.status === 'not_started') { $('#irev-sync-status').textContent = ''; return; }
+  if (s.status === 'started' || s.state === 'running') { $('#irev-sync-status').textContent = 'Syncing… this can take a while for a whole state (downloading & hashing every result image).'; return; }
+  if (s.state === 'done') { $('#irev-sync-status').innerHTML = `Done: ${fmt(s.result.puUploaded)}/${fmt(s.result.puExpected)} polling units uploaded, ${fmt(s.result.puChanged)} changed since last sync, <strong>${fmt(s.result.duplicateDocuments)} polling units share a duplicated result image</strong>.`; return; }
+  if (s.state === 'error') { $('#irev-sync-status').textContent = `Sync failed: ${s.error}`; }
+}
+
+async function loadRealIrevTypes() {
+  const types = await api('/api/real-irev/election-types').catch(() => []);
+  $('#irev-type').insertAdjacentHTML('beforeend', types.map((t) => `<option value="${esc(t._id)}">${esc(t.name)}</option>`).join(''));
+}
+
+$('#irev-type').addEventListener('change', async () => {
+  const sel = $('#irev-election');
+  sel.innerHTML = '<option value="">Election…</option>';
+  if (!$('#irev-type').value) return;
+  const elections = await api(`/api/real-irev/elections?type=${encodeURIComponent($('#irev-type').value)}`).catch(() => []);
+  sel.insertAdjacentHTML('beforeend', elections.map((e) => `<option value="${esc(e._id)}">${esc(e.full_name)}</option>`).join(''));
+});
+
+$('#irev-sync').addEventListener('click', async () => {
+  const electionId = $('#irev-election').value;
+  if (!electionId) return;
+  const maxWardsRaw = $('#irev-maxwards').value;
+  const body = { electionId };
+  if (maxWardsRaw) body.maxWards = Number(maxWardsRaw);
+  const status = await api('/api/real-irev/sync', { method: 'POST', body: JSON.stringify(body) }).catch((err) => { $('#irev-sync-status').textContent = err.message; return null; });
+  if (!status) return;
+  renderRealIrevSyncStatus(status);
+  const poll = setInterval(async () => {
+    const s = await api(`/api/real-irev/sync/${electionId}`).catch(() => null);
+    if (!s) return;
+    renderRealIrevSyncStatus(s);
+    if (s.state === 'done' || s.state === 'error') clearInterval(poll);
+  }, 5000);
+});
+
 // ---------- data loading ----------
 let refreshing = false;
 let pending = false;
@@ -307,6 +344,7 @@ $('#audit-metric').addEventListener('change', () => renderAudit(lastAudit));
 async function start() {
   setExportLinks();
   connectStream();
+  loadRealIrevTypes();
   await refresh();
 }
 

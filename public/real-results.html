@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WatchVote NG — Real IReV results</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div>
+      <h1>🧾 Real INEC IReV results</h1>
+      <div class="sub">Public, no login — sourced live from INEC's own IReV result portal</div>
+    </div>
+    <a class="btn" style="padding:6px 10px;font-size:.85rem" href="index.html">← WatchVote NG home</a>
+  </header>
+
+  <main class="landing">
+    <div class="card">
+      <p>
+        Every figure here comes from <a href="https://www.inecelectionresults.ng/" target="_blank" rel="noopener">INEC's own public
+        IReV portal</a> — the same election, state, LGA, ward and polling-unit result documents anyone can view there
+        without logging in. We never access any non-public INEC system.
+      </p>
+      <p class="muted">
+        <strong>Duplicate-image flag</strong>: if two different polling units were uploaded the exact same result-sheet
+        picture (byte-for-byte identical), it's listed below as a duplicate. That's a concrete, checkable fact about the
+        documents INEC itself published — not an accusation of who caused it.
+      </p>
+    </div>
+
+    <div class="card">
+      <h2>Synced elections</h2>
+      <div id="elections" class="grid"></div>
+    </div>
+
+    <div class="card hidden" id="overview-card">
+      <h2 id="overview-title">Election overview</h2>
+      <div class="stats" id="overview-stats"></div>
+      <h3 style="margin-top:16px">Coverage by LGA</h3>
+      <div class="table-wrap"><table id="lga-table"><thead><tr><th>LGA</th><th>Polling units</th><th>Uploaded</th><th>Coverage</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <div class="card hidden" id="dup-card">
+      <h2>⚠️ Duplicate result images</h2>
+      <p class="muted">Polling units in this election whose uploaded result document is identical to another polling unit's.</p>
+      <div id="dup-list"></div>
+    </div>
+  </main>
+
+  <script src="real-results.js"></script>
+</body>
+</html>

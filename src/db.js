@@ -130,6 +130,43 @@ CREATE TABLE IF NOT EXISTS irev_alerts (
   detail TEXT,
   created_at TEXT NOT NULL
 );
+-- Real data ingested from INEC's own public IReV result portal/API — the same
+-- election/state/LGA/ward/polling-unit result documents a browser sees there,
+-- with no login. See src/irev-data.js.
+CREATE TABLE IF NOT EXISTS real_irev_elections (
+  id TEXT PRIMARY KEY,
+  election_type TEXT,
+  full_name TEXT,
+  state_name TEXT,
+  election_date TEXT,
+  pu_expected INTEGER,
+  pu_uploaded INTEGER,
+  last_synced_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS real_irev_polling_units (
+  id TEXT PRIMARY KEY,
+  election_id TEXT NOT NULL REFERENCES real_irev_elections(id),
+  pu_code TEXT,
+  pu_name TEXT,
+  lga_name TEXT,
+  ward_name TEXT,
+  state_name TEXT,
+  document_url TEXT,
+  document_hash TEXT,
+  document_bytes INTEGER,
+  first_seen_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS real_irev_document_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  polling_unit_id TEXT NOT NULL REFERENCES real_irev_polling_units(id),
+  document_url TEXT,
+  document_hash TEXT,
+  captured_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_real_irev_pu_election ON real_irev_polling_units(election_id);
+CREATE INDEX IF NOT EXISTS idx_real_irev_pu_hash ON real_irev_polling_units(election_id, document_hash);
+CREATE INDEX IF NOT EXISTS idx_real_irev_history_pu ON real_irev_document_history(polling_unit_id);
 CREATE INDEX IF NOT EXISTS idx_irev_snapshots_url ON irev_snapshots(url, fetched_at);
 CREATE INDEX IF NOT EXISTS idx_checklists_pu ON checklists(pu_code);
 CREATE INDEX IF NOT EXISTS idx_incidents_pu ON incidents(pu_code);

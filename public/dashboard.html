@@ -90,6 +90,22 @@
         <div class="table-wrap" id="sms"></div>
       </div>
       <div class="card">
+        <h2>🧾 Real INEC IReV data</h2>
+        <p style="font-size:13px;color:#666;margin-top:-4px">
+          Pulls real results straight from INEC's own public IReV API (<code>inecelectionresults.ng</code>) — the same
+          election/state/LGA/ward/polling-unit documents a browser sees there, no login. Hashes every uploaded result
+          image to flag any two polling units that were given the exact same picture as their "result".
+        </p>
+        <div class="toolbar">
+          <select id="irev-type"><option value="">Election type…</option></select>
+          <select id="irev-election"><option value="">Election…</option></select>
+          <input id="irev-maxwards" type="number" min="1" placeholder="Max wards (blank = all)" style="width:170px" />
+          <button class="secondary small" id="irev-sync">Sync from IReV</button>
+        </div>
+        <div id="irev-sync-status" class="muted" style="margin-top:6px"></div>
+        <p style="margin-top:8px"><a class="btn" style="padding:6px 10px;font-size:.85rem" href="real-results.html" target="_blank">Open public results view ↗</a></p>
+      </div>
+      <div class="card">
         <h2>INEC public-page watch</h2>
         <p style="font-size:13px;color:#666;margin-top:-4px">
           Checks INEC's own public pages (IReV, press releases) the same way a browser visit would — no login,

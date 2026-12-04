@@ -1,0 +1,273 @@
+'use strict';
+
+// Ingests INEC's own PUBLIC IReV result data and documents — the exact JSON API
+// and polling-unit result-sheet images that https://www.inecelectionresults.ng/
+// itself calls in a plain browser, with no login. We never touch any
+// non-public/internal/"backend" system: everything here is reachable by anyone
+// who opens IReV in a browser and clicks through Election -> State -> LGA ->
+// Ward -> Polling unit.
+//
+// What this gives WatchVote NG that the old synthetic demo geography didn't:
+//   - real election ids, real state/LGA/ward/polling-unit names and PU codes
+//   - the real result-sheet (EC8A) image INEC itself published for each PU
+//   - a SHA-256 hash of that image, so we can flag two different polling units
+//     whose "result" is byte-for-byte the same uploaded picture — a concrete,
+//     evidence-based signal of document reuse/duplication, with no guesswork
+//     about intent and no access beyond what IReV already makes public.
+// Reading the actual vote figures printed on the sheet (OCR) is a further,
+// separate step not implemented here — see README for that roadmap item.
+
+const https = require('node:https');
+const crypto = require('node:crypto');
+const { db } = require('./db');
+
+const API_BASE = 'https://dolphin-app-sleqh.ondigitalocean.app/api/v1';
+const USER_AGENT = 'WatchVoteNG-IReVIngest/1.0 (+https://github.com/; public IReV API only, no login)';
+const JSON_TIMEOUT_MS = 20000;
+const DOC_TIMEOUT_MS = 20000;
+const MAX_DOC_BYTES = 8 * 1024 * 1024; // guard against an unexpectedly huge response
+const DOC_CONCURRENCY = 4; // be a polite client to INEC's public service
+
+function getJson(url) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' }, timeout: JSON_TIMEOUT_MS }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        if (res.statusCode && res.statusCode >= 400) return reject(new Error(`IReV API HTTP ${res.statusCode} for ${url}`));
+        try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch (err) { reject(new Error(`IReV API returned invalid JSON for ${url}: ${err.message}`)); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error(`IReV API timed out for ${url}`)));
+    req.on('error', reject);
+  });
+}
+
+function getDocumentHash(url) {
+  return new Promise((resolve) => {
+    const req = https.get(url, { headers: { 'User-Agent': USER_AGENT }, timeout: DOC_TIMEOUT_MS }, (res) => {
+      if (res.statusCode && res.statusCode >= 400) { res.resume(); return resolve(null); }
+      const hash = crypto.createHash('sha256');
+      let bytes = 0;
+      res.on('data', (c) => {
+        bytes += c.length;
+        if (bytes > MAX_DOC_BYTES) { req.destroy(); return resolve(null); }
+        hash.update(c);
+      });
+      res.on('end', () => resolve({ sha256: hash.digest('hex'), bytes }));
+    });
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+// Small concurrency-limited map so we never hit IReV's public API/CDN with
+// unbounded parallel requests.
+async function mapLimited(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+function extractWards(json, fallback) {
+  const data = json && json.data;
+  if (!Array.isArray(data)) return [];
+  if (data.length && data[0] && Array.isArray(data[0].wards)) {
+    return data.flatMap((lga) => (lga.wards || []).map((w) => ({ ...w, lga_name: lga.name, lga_code: lga.code })));
+  }
+  return data.map((w) => ({ ...w, lga_name: fallback && fallback.lga_name, lga_code: fallback && fallback.lga_code }));
+}
+
+async function listElectionTypes() {
+  const json = await getJson(`${API_BASE}/election-types`);
+  return json.data || [];
+}
+
+async function listElections(electionTypeId) {
+  const json = await getJson(`${API_BASE}/elections?election_type=${encodeURIComponent(electionTypeId)}`);
+  return json.data || [];
+}
+
+async function getElection(electionId) {
+  const json = await getJson(`${API_BASE}/elections/${encodeURIComponent(electionId)}`);
+  return json.data || null;
+}
+
+async function listLgasWithWards(electionId) {
+  const json = await getJson(`${API_BASE}/elections/${encodeURIComponent(electionId)}/lga`);
+  const data = json.data || [];
+  // Each entry here is an election-scoped LGA aggregate (vote totals etc.), not
+  // the LGA's own name/code — that only comes embedded on each polling unit's
+  // `.lga` field, so we resolve lga_name lazily once we fetch a ward's PUs.
+  return data.map((lga) => ({
+    lga_ref: lga.lga,
+    wards: (lga.wards || []).map((w) => ({ ward_mongo_id: w._id, ward_id: w.ward_id, ward_name: w.name, ward_code: w.code })),
+  }));
+}
+
+async function listWardPollingUnits(electionId, wardMongoId) {
+  const json = await getJson(`${API_BASE}/elections/${encodeURIComponent(electionId)}/pus?ward=${encodeURIComponent(wardMongoId)}`);
+  return json.data || [];
+}
+
+const upsertElection = db.prepare(`
+  INSERT INTO real_irev_elections (id, election_type, full_name, state_name, election_date, pu_expected, pu_uploaded, last_synced_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    election_type = excluded.election_type, full_name = excluded.full_name, state_name = excluded.state_name,
+    election_date = excluded.election_date, pu_expected = excluded.pu_expected, pu_uploaded = excluded.pu_uploaded,
+    last_synced_at = excluded.last_synced_at
+`);
+
+const selectPu = db.prepare('SELECT document_url, document_hash FROM real_irev_polling_units WHERE id = ?');
+const upsertPu = db.prepare(`
+  INSERT INTO real_irev_polling_units
+    (id, election_id, pu_code, pu_name, lga_name, ward_name, state_name, document_url, document_hash, document_bytes, first_seen_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    pu_code = excluded.pu_code, pu_name = excluded.pu_name, lga_name = excluded.lga_name, ward_name = excluded.ward_name,
+    state_name = excluded.state_name, document_url = excluded.document_url, document_hash = excluded.document_hash,
+    document_bytes = excluded.document_bytes, updated_at = excluded.updated_at
+`);
+const insertHistory = db.prepare(`
+  INSERT INTO real_irev_document_history (polling_unit_id, document_url, document_hash, captured_at) VALUES (?, ?, ?, ?)
+`);
+
+// Pulls one real election end-to-end: LGAs -> wards -> polling units -> result
+// document, hashing each document so duplicate/reused result sheets can be
+// flagged. `onProgress` lets a caller stream status for a long-running sync.
+// `maxWards` bounds the walk to the first N wards — useful for a fast
+// "quick test" sync of a large state before committing to a full run.
+async function syncElection(electionId, { hashDocuments = true, onProgress, maxWards } = {}) {
+  const now = new Date().toISOString();
+  const [election, lgaList] = await Promise.all([getElection(electionId), listLgasWithWards(electionId)]);
+  const state_name = (election && election.state && election.state.name) || null;
+  const full_name = (election && election.full_name) || null;
+  const election_type = (election && election.election_type_id) || null;
+  const election_date = (election && election.election_date) || null;
+  let puExpected = 0;
+  let puUploaded = 0;
+  let puChanged = 0;
+  let duplicatesSeen = 0;
+  let wardsVisited = 0;
+
+  // Insert the election row up front (polling units have a foreign key to
+  // it) and update its counts once the full walk is done.
+  upsertElection.run(electionId, election_type, full_name, state_name, election_date, 0, 0, now);
+
+  outer:
+  for (const lga of lgaList) {
+    for (const ward of lga.wards) {
+      if (maxWards && wardsVisited >= maxWards) break outer;
+      wardsVisited += 1;
+      let pus;
+      try {
+        pus = await listWardPollingUnits(electionId, ward.ward_mongo_id);
+      } catch (err) {
+        onProgress && onProgress({ stage: 'ward_failed', ward: ward.ward_name, error: err.message });
+        continue;
+      }
+
+      // The top-level `pu.lga` is just an id reference; the expanded LGA
+      // name/code only lives on `pu.polling_unit.lga`, so pull it from there.
+      const firstWithLga = pus.find((pu) => pu.polling_unit && pu.polling_unit.lga && pu.polling_unit.lga.name);
+      const lgaName = firstWithLga ? firstWithLga.polling_unit.lga.name : null;
+
+      const hashed = hashDocuments
+        ? await mapLimited(pus, DOC_CONCURRENCY, async (pu) => {
+            const url = pu.document && pu.document.url;
+            if (!url) return null;
+            return getDocumentHash(url);
+          })
+        : pus.map(() => null);
+
+      pus.forEach((pu, i) => {
+        const puCode = pu.pu_code || (pu.polling_unit && pu.polling_unit.pu_code);
+        const puName = pu.name || (pu.polling_unit && pu.polling_unit.name);
+        const docUrl = pu.document && pu.document.url ? pu.document.url : null;
+        const docHash = hashed[i] ? hashed[i].sha256 : null;
+        const docBytes = hashed[i] ? hashed[i].bytes : null;
+        const id = `${electionId}:${pu._id}`;
+
+        puExpected += 1;
+        if (docUrl) puUploaded += 1;
+
+        const prior = selectPu.get(id);
+        if (prior && (prior.document_url !== docUrl || (docHash && prior.document_hash !== docHash))) {
+          insertHistory.run(id, prior.document_url || null, prior.document_hash || null, now);
+          puChanged += 1;
+        }
+        upsertPu.run(id, electionId, puCode || null, puName || null, lgaName, ward.ward_name || null,
+          state_name, docUrl, docHash, docBytes, now, now);
+      });
+
+      onProgress && onProgress({ stage: 'ward_done', lga: lgaName, ward: ward.ward_name, pus: pus.length });
+    }
+  }
+
+  upsertElection.run(electionId, election_type, full_name, state_name, election_date, puExpected, puUploaded, now);
+  const dup = duplicateFlags(electionId);
+  duplicatesSeen = dup.reduce((n, g) => n + g.polling_units.length, 0);
+  return { electionId, puExpected, puUploaded, puChanged, duplicateDocuments: duplicatesSeen };
+}
+
+// Every group of >=2 polling units in the same election whose uploaded result
+// image hashes to the exact same bytes — i.e. the same picture was published
+// as the "result" for more than one polling unit. This is derived solely from
+// hashing INEC's own publicly posted images; it flags document reuse, it does
+// not itself prove who caused it or why.
+function duplicateFlags(electionId) {
+  const rows = db.prepare(`
+    SELECT document_hash, pu_code, pu_name, lga_name, ward_name, document_url
+    FROM real_irev_polling_units
+    WHERE election_id = ? AND document_hash IS NOT NULL
+  `).all(electionId);
+  const byHash = new Map();
+  for (const r of rows) {
+    if (!byHash.has(r.document_hash)) byHash.set(r.document_hash, []);
+    byHash.get(r.document_hash).push(r);
+  }
+  return Array.from(byHash.entries())
+    .filter(([, group]) => group.length > 1)
+    .map(([document_hash, group]) => ({ document_hash, polling_units: group }));
+}
+
+function listElectionSummaries() {
+  return db.prepare('SELECT * FROM real_irev_elections ORDER BY last_synced_at DESC').all();
+}
+
+function electionOverview(electionId) {
+  const election = db.prepare('SELECT * FROM real_irev_elections WHERE id = ?').get(electionId);
+  if (!election) return null;
+  const byLga = db.prepare(`
+    SELECT lga_name, COUNT(*) AS pu_total, SUM(document_url IS NOT NULL) AS pu_uploaded
+    FROM real_irev_polling_units WHERE election_id = ? GROUP BY lga_name ORDER BY lga_name
+  `).all(electionId);
+  return { election, lgas: byLga, duplicateFlags: duplicateFlags(electionId) };
+}
+
+function listPollingUnits(electionId, { lgaName, limit = 500 } = {}) {
+  if (lgaName) {
+    return db.prepare(`
+      SELECT * FROM real_irev_polling_units WHERE election_id = ? AND lga_name = ? ORDER BY ward_name, pu_code LIMIT ?
+    `).all(electionId, lgaName, limit);
+  }
+  return db.prepare('SELECT * FROM real_irev_polling_units WHERE election_id = ? ORDER BY lga_name, ward_name, pu_code LIMIT ?').all(electionId, limit);
+}
+
+function documentHistory(pollingUnitId) {
+  return db.prepare('SELECT * FROM real_irev_document_history WHERE polling_unit_id = ? ORDER BY id DESC').all(pollingUnitId);
+}
+
+module.exports = {
+  API_BASE, listElectionTypes, listElections, listLgasWithWards, listWardPollingUnits,
+  syncElection, duplicateFlags, listElectionSummaries, electionOverview, listPollingUnits, documentHistory,
+};

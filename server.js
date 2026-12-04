@@ -10,6 +10,7 @@ const reports = require('./src/reports');
 const analytics = require('./src/analytics');
 const sms = require('./src/sms');
 const irevWatch = require('./src/irev-watch');
+const irevData = require('./src/irev-data');
 
 const PORT = Number(process.env.PORT) || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin';
@@ -218,6 +219,39 @@ route('GET', /^\/api\/dashboard\/irev-watch$/, 'admin', () => ({
   alerts: irevWatch.recentAlerts(50),
 }));
 route('POST', /^\/api\/dashboard\/irev-watch\/check-now$/, 'admin', async () => ({ results: await irevWatch.pollOnce() }));
+
+// Real INEC IReV data — public, no login required, same as the IReV result
+// portal itself. See src/irev-data.js for how this is fetched/derived.
+const realIrevSyncStatus = new Map(); // electionId -> { state, startedAt, result, error }
+
+route('GET', /^\/api\/real-irev\/election-types$/, null, () => irevData.listElectionTypes());
+route('GET', /^\/api\/real-irev\/elections$/, null, async ({ url }) => {
+  const typeId = url.searchParams.get('type');
+  if (typeId) return irevData.listElections(typeId);
+  return irevData.listElectionSummaries();
+});
+route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/overview$/, null, ({ match }) => {
+  const overview = irevData.electionOverview(match[1]);
+  if (!overview) throw new HttpError(404, 'That election has not been synced yet. Ask an admin to sync it first.');
+  return overview;
+});
+route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/polling-units$/, null, ({ match, url }) =>
+  irevData.listPollingUnits(match[1], { lgaName: url.searchParams.get('lga') || undefined, limit: Math.min(Number(url.searchParams.get('limit')) || 500, 2000) }));
+route('GET', /^\/api\/real-irev\/polling-units\/(.+)\/history$/, null, ({ match }) => irevData.documentHistory(match[1]));
+
+route('POST', /^\/api\/real-irev\/sync$/, 'admin', ({ body }) => {
+  const electionId = String(body.electionId || '').trim();
+  if (!/^[a-f0-9]{24}$/i.test(electionId)) throw new HttpError(400, 'electionId must be a real IReV election id');
+  const existing = realIrevSyncStatus.get(electionId);
+  if (existing && existing.state === 'running') return { status: 'already_running', startedAt: existing.startedAt };
+  const maxWards = body.maxWards ? Math.max(1, Math.min(2000, Number(body.maxWards))) : undefined;
+  realIrevSyncStatus.set(electionId, { state: 'running', startedAt: new Date().toISOString() });
+  irevData.syncElection(electionId, { maxWards })
+    .then((result) => { realIrevSyncStatus.set(electionId, { state: 'done', startedAt: realIrevSyncStatus.get(electionId).startedAt, finishedAt: new Date().toISOString(), result }); audit('admin', 'real-irev.sync', result); })
+    .catch((err) => { realIrevSyncStatus.set(electionId, { state: 'error', startedAt: realIrevSyncStatus.get(electionId).startedAt, finishedAt: new Date().toISOString(), error: err.message }); });
+  return { status: 'started', electionId };
+});
+route('GET', /^\/api\/real-irev\/sync\/([a-f0-9]+)$/, null, ({ match }) => realIrevSyncStatus.get(match[1]) || { status: 'not_started' });
 
 route('PATCH', /^\/api\/incidents\/(\d+)$/, 'admin', ({ match, body }) => {
   if (!reports.setIncidentStatus(Number(match[1]), String(body.status || ''), 'admin')) throw new HttpError(404, 'Incident not found');
