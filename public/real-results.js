@@ -57,7 +57,7 @@ async function loadOverview(electionId) {
     <div class="card" style="margin-bottom:10px">
       <p><strong>${g.polling_units.length} polling units share one image:</strong></p>
       <ul>${g.polling_units.map((pu) => `<li>${esc(pu.pu_code || '-')} — ${esc(pu.pu_name || '')} (${esc(pu.ward_name || '')}, ${esc(pu.lga_name || '')})
-        — <a href="${esc(pu.document_url)}" target="_blank" rel="noopener">view uploaded document ↗</a>
+        — <a href="/api/real-irev/polling-units/${esc(encodeURIComponent(pu.id))}/document" target="_blank" rel="noopener">view uploaded document ↗</a>
         — <a href="#" data-dossier="${esc(pu.id)}">view dossier</a></li>`).join('')}</ul>
     </div>`).join('');
 
@@ -79,7 +79,7 @@ async function searchPollingUnits(q) {
         <td style="text-align:left">${esc(pu.pu_name || '-')}</td>
         <td style="text-align:left">${esc(pu.ward_name || '-')}</td>
         <td style="text-align:left">${esc(pu.lga_name || '-')}</td>
-        <td>${pu.document_url ? `<a href="${esc(pu.document_url)}" target="_blank" rel="noopener">view ↗</a>` : '<span class="muted">not uploaded</span>'}</td>
+        <td>${pu.document_url ? `<a href="/api/real-irev/polling-units/${esc(encodeURIComponent(pu.id))}/document" target="_blank" rel="noopener">view ↗</a>` : '<span class="muted">not uploaded</span>'}</td>
         <td><a href="#" data-dossier="${esc(pu.id)}">dossier</a></td>
       </tr>`).join('')
     : '<tr><td colspan="6" class="muted">No polling units matched that search.</td></tr>';
@@ -94,7 +94,7 @@ async function loadDossier(pollingUnitId) {
   $('#dossier-title').textContent = `${pollingUnit.pu_code || ''} — ${pollingUnit.pu_name || ''}`;
   $('#dossier-body').innerHTML = `
     <p>${esc(pollingUnit.ward_name || '')}, ${esc(pollingUnit.lga_name || '')}</p>
-    <p>${pollingUnit.document_url ? `<a href="${esc(pollingUnit.document_url)}" target="_blank" rel="noopener">Current uploaded document ↗</a>` : '<span class="muted">No document uploaded yet</span>'}</p>
+    <p>${pollingUnit.document_url ? `<a href="/api/real-irev/polling-units/${esc(encodeURIComponent(pollingUnit.id))}/document" target="_blank" rel="noopener">Current uploaded document ↗</a>` : '<span class="muted">No document uploaded yet</span>'}</p>
     <h3 style="margin-top:12px">Document replacement history</h3>
     ${history.length ? `<ul>${history.map((h) => `<li>${new Date(h.captured_at).toLocaleString()} — document was replaced${h.document_url ? ` (previous document: <a href="${esc(h.document_url)}" target="_blank" rel="noopener">view ↗</a>)` : ' (previously had no document)'}</li>`).join('')}</ul>` : '<p class="muted">No replacements recorded — the document has not changed since it was first synced.</p>'}`;
   $('#dossier-notes').innerHTML = notes.length

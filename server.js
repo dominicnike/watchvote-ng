@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { db, UPLOAD_DIR, verifyPin, audit } = require('./src/db');
+const { db, UPLOAD_DIR, ARCHIVE_DIR, verifyPin, audit } = require('./src/db');
 const config = require('./src/config');
 const reports = require('./src/reports');
 const analytics = require('./src/analytics');
@@ -294,6 +294,34 @@ route('POST', /^\/api\/real-irev\/sync$/, 'admin', ({ body }) => {
   return { status: 'started', electionId };
 });
 route('GET', /^\/api\/real-irev\/sync\/([a-f0-9]+)$/, null, ({ match }) => realIrevSyncStatus.get(match[1]) || { status: 'not_started' });
+
+// Serves our own permanent copy of an INEC result document if we have one;
+// otherwise tries to archive it on the spot (covers polling units synced
+// before archiving existed); otherwise falls back to redirecting to INEC's
+// original link, which may itself be dead by now.
+const ARCHIVE_MIME = { '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.bin': 'application/octet-stream' };
+route('GET', /^\/api\/real-irev\/polling-units\/(.+)\/document$/, null, async ({ match, res }) => {
+  const pollingUnitId = decodeURIComponent(match[1]);
+  let info = irevData.archivedDocumentInfo(pollingUnitId);
+  if (!info) throw new HttpError(404, 'Polling unit not found');
+  if (!info.archived_path && info.document_url) {
+    await irevData.archiveNow(pollingUnitId, info.document_url);
+    info = irevData.archivedDocumentInfo(pollingUnitId);
+  }
+  if (info.archived_path) {
+    const filePath = path.join(ARCHIVE_DIR, info.archived_path);
+    if (fs.existsSync(filePath)) {
+      const ext = path.extname(info.archived_path).toLowerCase();
+      const mime = info.archived_content_type || ARCHIVE_MIME[ext] || 'application/octet-stream';
+      res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
+  }
+  if (!info.document_url) throw new HttpError(404, 'No document is available for this polling unit.');
+  res.writeHead(302, { Location: info.document_url });
+  res.end();
+});
 
 route('PATCH', /^\/api\/incidents\/(\d+)$/, 'admin', ({ match, body }) => {
   if (!reports.setIncidentStatus(Number(match[1]), String(body.status || ''), 'admin')) throw new HttpError(404, 'Incident not found');

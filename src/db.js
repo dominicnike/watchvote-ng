@@ -9,6 +9,12 @@ const { NAMES, buildPollingUnits } = require('./seed-data');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+// Our own permanent copy of INEC's real IReV result documents, downloaded the
+// first time each one is seen. INEC's own storage (e.g. an S3 bucket) can be
+// deleted or moved at any time, breaking the public link -- this is our
+// durable archive so evidence doesn't disappear when that happens.
+const ARCHIVE_DIR = path.join(DATA_DIR, 'irev-archive');
+fs.mkdirSync(ARCHIVE_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'watchvote.db'));
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
@@ -154,6 +160,9 @@ CREATE TABLE IF NOT EXISTS real_irev_polling_units (
   document_url TEXT,
   document_hash TEXT,
   document_bytes INTEGER,
+  archived_path TEXT,
+  archived_content_type TEXT,
+  archived_at TEXT,
   first_seen_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -206,6 +215,17 @@ CREATE INDEX IF NOT EXISTS idx_results_pu ON results(pu_code);
 CREATE INDEX IF NOT EXISTS idx_media_owner ON media(owner_type, owner_id);
 `);
 
+// Older deployments created real_irev_polling_units before document
+// archiving existed; add the missing columns in place rather than losing
+// already-synced data by recreating the table.
+function ensureColumn(table, column, type) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+}
+ensureColumn('real_irev_polling_units', 'archived_path', 'TEXT');
+ensureColumn('real_irev_polling_units', 'archived_content_type', 'TEXT');
+ensureColumn('real_irev_polling_units', 'archived_at', 'TEXT');
+
 function hashPin(pin) {
   const salt = crypto.randomBytes(16).toString('hex');
   const hash = crypto.scryptSync(String(pin), salt, 32).toString('hex');
@@ -251,4 +271,4 @@ function seedBase() {
 
 seedBase();
 
-module.exports = { db, DATA_DIR, UPLOAD_DIR, hashPin, verifyPin, audit };
+module.exports = { db, DATA_DIR, UPLOAD_DIR, ARCHIVE_DIR, hashPin, verifyPin, audit };

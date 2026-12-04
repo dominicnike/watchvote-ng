@@ -14,12 +14,17 @@
 //     whose "result" is byte-for-byte the same uploaded picture — a concrete,
 //     evidence-based signal of document reuse/duplication, with no guesswork
 //     about intent and no access beyond what IReV already makes public.
+//   - our own permanent archived copy of that image (see archiveDocument
+//     below), because INEC's own storage can be deleted or moved later and
+//     break the public link -- the evidence should not disappear with it.
 // Reading the actual vote figures printed on the sheet (OCR) is a further,
 // separate step not implemented here — see README for that roadmap item.
 
 const https = require('node:https');
 const crypto = require('node:crypto');
-const { db } = require('./db');
+const fs = require('node:fs');
+const path = require('node:path');
+const { db, ARCHIVE_DIR } = require('./db');
 
 const API_BASE = 'https://dolphin-app-sleqh.ondigitalocean.app/api/v1';
 const USER_AGENT = 'WatchVoteNG-IReVIngest/1.0 (+https://github.com/; public IReV API only, no login)';
@@ -44,22 +49,78 @@ function getJson(url) {
   });
 }
 
-function getDocumentHash(url) {
+function extFromContentType(contentType) {
+  const ct = String(contentType || '').toLowerCase();
+  if (ct.includes('pdf')) return '.pdf';
+  if (ct.includes('jpeg') || ct.includes('jpg')) return '.jpg';
+  if (ct.includes('png')) return '.png';
+  if (ct.includes('gif')) return '.gif';
+  return '.bin';
+}
+
+// Downloads one INEC result document exactly once per polling unit and keeps
+// our own permanent copy under ARCHIVE_DIR, alongside the SHA-256 hash we
+// already compute for duplicate-document detection. INEC's own storage (an
+// S3 bucket, in practice) can be deleted or moved later, breaking the public
+// link -- archiving means WatchVote NG's own record of that document survives
+// even then.
+function archiveDocument(url, pollingUnitId) {
   return new Promise((resolve) => {
     const req = https.get(url, { headers: { 'User-Agent': USER_AGENT }, timeout: DOC_TIMEOUT_MS }, (res) => {
       if (res.statusCode && res.statusCode >= 400) { res.resume(); return resolve(null); }
+      const contentType = String(res.headers['content-type'] || 'application/octet-stream').split(';')[0].trim();
       const hash = crypto.createHash('sha256');
+      const chunks = [];
       let bytes = 0;
       res.on('data', (c) => {
         bytes += c.length;
         if (bytes > MAX_DOC_BYTES) { req.destroy(); return resolve(null); }
         hash.update(c);
+        chunks.push(c);
       });
-      res.on('end', () => resolve({ sha256: hash.digest('hex'), bytes }));
+      res.on('end', () => {
+        const sha256 = hash.digest('hex');
+        const archivedPath = `${pollingUnitId.replace(/[^a-zA-Z0-9_-]/g, '_')}${extFromContentType(contentType)}`;
+        try {
+          fs.writeFileSync(path.join(ARCHIVE_DIR, archivedPath), Buffer.concat(chunks));
+          resolve({ sha256, bytes, contentType, archivedPath });
+        } catch {
+          // Could not write to disk (e.g. out of space) -- still return the
+          // hash so duplicate detection keeps working even without a copy.
+          resolve({ sha256, bytes, contentType, archivedPath: null });
+        }
+      });
     });
     req.on('timeout', () => { req.destroy(); resolve(null); });
     req.on('error', () => resolve(null));
   });
+}
+
+const updateArchive = db.prepare(`
+  UPDATE real_irev_polling_units
+  SET document_hash = COALESCE(document_hash, ?), document_bytes = COALESCE(document_bytes, ?),
+      archived_path = ?, archived_content_type = ?, archived_at = ?
+  WHERE id = ?
+`);
+
+// Opportunistically archives a document the first time it's actually
+// requested (covers polling units synced before archiving existed, or any
+// document a sync run skipped). Returns null if the source link is already
+// dead -- nothing we fetch after that point can recover it.
+async function archiveNow(pollingUnitId, url) {
+  const result = await archiveDocument(url, pollingUnitId);
+  if (!result) return null;
+  const now = new Date().toISOString();
+  updateArchive.run(result.sha256, result.bytes, result.archivedPath, result.contentType, result.archivedPath ? now : null, pollingUnitId);
+  return result;
+}
+
+// What a document-serving route needs: where our own archived copy lives (if
+// any) and the original INEC URL to fall back to/redirect to otherwise.
+function archivedDocumentInfo(pollingUnitId) {
+  return db.prepare(`
+    SELECT id, archived_path, archived_content_type, document_url FROM real_irev_polling_units WHERE id = ?
+  `).get(pollingUnitId) || null;
 }
 
 // Small concurrency-limited map so we never hit IReV's public API/CDN with
@@ -130,12 +191,17 @@ const upsertElection = db.prepare(`
 const selectPu = db.prepare('SELECT document_url, document_hash FROM real_irev_polling_units WHERE id = ?');
 const upsertPu = db.prepare(`
   INSERT INTO real_irev_polling_units
-    (id, election_id, pu_code, pu_name, lga_name, ward_name, state_name, document_url, document_hash, document_bytes, first_seen_at, updated_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, election_id, pu_code, pu_name, lga_name, ward_name, state_name, document_url, document_hash, document_bytes,
+     archived_path, archived_content_type, archived_at, first_seen_at, updated_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     pu_code = excluded.pu_code, pu_name = excluded.pu_name, lga_name = excluded.lga_name, ward_name = excluded.ward_name,
     state_name = excluded.state_name, document_url = excluded.document_url, document_hash = excluded.document_hash,
-    document_bytes = excluded.document_bytes, updated_at = excluded.updated_at
+    document_bytes = excluded.document_bytes,
+    archived_path = COALESCE(excluded.archived_path, real_irev_polling_units.archived_path),
+    archived_content_type = COALESCE(excluded.archived_content_type, real_irev_polling_units.archived_content_type),
+    archived_at = COALESCE(excluded.archived_at, real_irev_polling_units.archived_at),
+    updated_at = excluded.updated_at
 `);
 const insertHistory = db.prepare(`
   INSERT INTO real_irev_document_history (polling_unit_id, document_url, document_hash, captured_at) VALUES (?, ?, ?, ?)
@@ -185,7 +251,7 @@ async function syncElection(electionId, { hashDocuments = true, onProgress, maxW
         ? await mapLimited(pus, DOC_CONCURRENCY, async (pu) => {
             const url = pu.document && pu.document.url;
             if (!url) return null;
-            return getDocumentHash(url);
+            return archiveDocument(url, `${electionId}:${pu._id}`);
           })
         : pus.map(() => null);
 
@@ -195,6 +261,9 @@ async function syncElection(electionId, { hashDocuments = true, onProgress, maxW
         const docUrl = pu.document && pu.document.url ? pu.document.url : null;
         const docHash = hashed[i] ? hashed[i].sha256 : null;
         const docBytes = hashed[i] ? hashed[i].bytes : null;
+        const archivedPath = hashed[i] ? hashed[i].archivedPath : null;
+        const archivedContentType = hashed[i] ? hashed[i].contentType : null;
+        const archivedAt = archivedPath ? now : null;
         const id = `${electionId}:${pu._id}`;
 
         puExpected += 1;
@@ -206,7 +275,7 @@ async function syncElection(electionId, { hashDocuments = true, onProgress, maxW
           puChanged += 1;
         }
         upsertPu.run(id, electionId, puCode || null, puName || null, lgaName, ward.ward_name || null,
-          state_name, docUrl, docHash, docBytes, now, now);
+          state_name, docUrl, docHash, docBytes, archivedPath, archivedContentType, archivedAt, now, now);
       });
 
       onProgress && onProgress({ stage: 'ward_done', lga: lgaName, ward: ward.ward_name, pus: pus.length });
@@ -332,4 +401,5 @@ module.exports = {
   API_BASE, listElectionTypes, listElections, listLgasWithWards, listWardPollingUnits,
   syncElection, duplicateFlags, listElectionSummaries, electionOverview, listPollingUnits, documentHistory,
   addReviewerNote, listReviewerNotes, pollingUnitDossier, slugify, findElectionBySlugOrId, electionArchive,
+  archiveNow, archivedDocumentInfo,
 };
