@@ -38,6 +38,15 @@
     <div class="card hidden" id="overview-card">
       <h2 id="overview-title">Election overview</h2>
       <div class="stats" id="overview-stats"></div>
+      <div id="winner-card" class="hidden" style="margin-top:14px;padding:12px;border-radius:10px;background:var(--head-bg)">
+        <h3 style="margin:0 0 6px">🏆 <span id="winner-headline"></span></h3>
+        <p class="muted" style="font-size:.8rem;margin:0 0 10px">
+          Experimental: these figures are OCR-read off INEC's own scanned result-sheet images, not official collated totals.
+          <span id="winner-review-note"></span> Cross-check against the polling-unit documents in the search below before relying on this.
+        </p>
+        <div id="winner-bars"></div>
+      </div>
+      <p id="winner-missing" class="muted hidden" style="margin-top:10px">No vote figures extracted yet for this election — an admin can run OCR extraction from the situation room.</p>
       <p style="margin-top:10px"><a id="archive-link" href="#" target="_blank" rel="noopener">📜 Open the permanent public archive page for this election →</a></p>
       <h3 style="margin-top:16px">Coverage by LGA</h3>
       <div class="table-wrap"><table id="lga-table"><thead><tr><th>LGA</th><th>Polling units</th><th>Uploaded</th><th>Coverage</th></tr></thead><tbody></tbody></table></div>

@@ -11,5 +11,8 @@
     "start": "node server.js",
     "demo": "node scripts/seed-demo.js",
     "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "tesseract.js": "^7.0.0"
   }
 }

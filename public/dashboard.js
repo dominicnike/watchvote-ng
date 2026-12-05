@@ -257,6 +257,27 @@ $('#irev-sync').addEventListener('click', async () => {
   }, 5000);
 });
 
+function renderRealIrevOcrStatus(s) {
+  if (!s || s.status === 'not_started') { $('#irev-ocr-status').textContent = ''; return; }
+  if (s.status === 'started' || s.state === 'running') { $('#irev-ocr-status').textContent = 'Extracting votes… reads one result-sheet image at a time, can take a long while for a whole state.'; return; }
+  if (s.state === 'done') { $('#irev-ocr-status').innerHTML = `Done: ${fmt(s.result.puProcessed)} polling units read (${fmt(s.result.puFailed)} could not be read), <strong>${fmt(s.result.puNeedsReview)} flagged for manual review</strong> (low OCR confidence or an unclear sheet). <a href="real-results.html" target="_blank">Open public results view ↗</a>`; return; }
+  if (s.state === 'error') { $('#irev-ocr-status').textContent = `Extraction failed: ${s.error}`; }
+}
+
+$('#irev-ocr').addEventListener('click', async () => {
+  const electionId = $('#irev-election').value;
+  if (!electionId) { $('#irev-ocr-status').textContent = 'Pick an election above first.'; return; }
+  const status = await api('/api/real-irev/ocr', { method: 'POST', body: JSON.stringify({ electionId }) }).catch((err) => { $('#irev-ocr-status').textContent = err.message; return null; });
+  if (!status) return;
+  renderRealIrevOcrStatus(status);
+  const poll = setInterval(async () => {
+    const s = await api(`/api/real-irev/ocr/${electionId}`).catch(() => null);
+    if (!s) return;
+    renderRealIrevOcrStatus(s);
+    if (s.state === 'done' || s.state === 'error') clearInterval(poll);
+  }, 8000);
+});
+
 // ---------- private rooms ----------
 let pastElections = [];
 let electionTypeNameById = new Map(); // _id or election_type_id -> human name

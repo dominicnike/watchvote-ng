@@ -11,6 +11,7 @@ const analytics = require('./src/analytics');
 const sms = require('./src/sms');
 const irevWatch = require('./src/irev-watch');
 const irevData = require('./src/irev-data');
+const irevOcr = require('./src/irev-ocr');
 const rooms = require('./src/rooms');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -241,6 +242,15 @@ route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/overview$/, null, ({ ma
   if (!overview) throw new HttpError(404, 'That election has not been synced yet. Ask an admin to sync it first.');
   return overview;
 });
+// Winner/vote-tally, OCR-extracted off INEC's own scanned result sheets (see
+// src/irev-ocr.js). Public like every other real-irev route, but always
+// returns the review/coverage counters alongside so a UI can't present a
+// partial or unverified tally as a finished official result.
+route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/tally$/, null, ({ match }) => {
+  const tally = irevOcr.electionTally(match[1]);
+  if (!tally) throw new HttpError(404, 'That election has not been synced yet. Ask an admin to sync it first.');
+  return tally;
+});
 route('GET', /^\/api\/real-irev\/elections\/([a-f0-9]+)\/polling-units$/, null, ({ match, url }) =>
   irevData.listPollingUnits(match[1], {
     lgaName: url.searchParams.get('lga') || undefined,
@@ -299,6 +309,26 @@ route('POST', /^\/api\/real-irev\/sync$/, 'admin', ({ body }) => {
   return { status: 'started', electionId };
 });
 route('GET', /^\/api\/real-irev\/sync\/([a-f0-9]+)$/, null, ({ match }) => realIrevSyncStatus.get(match[1]) || { status: 'not_started' });
+
+// OCR-extracts party vote figures off every already-synced result-sheet
+// image for one election (see src/irev-ocr.js) so a winner can be computed.
+// Admin-gated like sync itself: this is real CPU/time work (one image read
+// at a time), not something any anonymous visitor should be able to kick
+// off on demand.
+const realIrevOcrStatus = new Map(); // electionId -> { state, startedAt, result, error }
+route('POST', /^\/api\/real-irev\/ocr$/, 'admin', ({ body }) => {
+  const electionId = String(body.electionId || '').trim();
+  if (!/^[a-f0-9]{24}$/i.test(electionId)) throw new HttpError(400, 'electionId must be a real IReV election id');
+  const existing = realIrevOcrStatus.get(electionId);
+  if (existing && existing.state === 'running') return { status: 'already_running', startedAt: existing.startedAt };
+  const limit = body.limit ? Math.max(1, Math.min(20000, Number(body.limit))) : undefined;
+  realIrevOcrStatus.set(electionId, { state: 'running', startedAt: new Date().toISOString() });
+  irevOcr.extractElectionResults(electionId, { limit })
+    .then((result) => { realIrevOcrStatus.set(electionId, { state: 'done', startedAt: realIrevOcrStatus.get(electionId).startedAt, finishedAt: new Date().toISOString(), result }); audit('admin', 'real-irev.ocr', result); })
+    .catch((err) => { realIrevOcrStatus.set(electionId, { state: 'error', startedAt: realIrevOcrStatus.get(electionId).startedAt, finishedAt: new Date().toISOString(), error: err.message }); });
+  return { status: 'started', electionId };
+});
+route('GET', /^\/api\/real-irev\/ocr\/([a-f0-9]+)$/, null, ({ match }) => realIrevOcrStatus.get(match[1]) || { status: 'not_started' });
 
 // Serves our own permanent copy of an INEC result document if we have one;
 // otherwise tries to archive it on the spot (covers polling units synced

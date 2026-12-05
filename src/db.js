@@ -186,6 +186,24 @@ CREATE TABLE IF NOT EXISTS real_irev_reviewer_notes (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_real_irev_notes_pu ON real_irev_reviewer_notes(polling_unit_id);
+-- Best-effort, OCR-extracted vote figures read off INEC's own scanned result
+-- sheet (EC8A) image for one polling unit. INEC's public API never publishes
+-- parsed vote figures -- only the photo of the sheet -- so this is the only
+-- way to compute a "winner". It is explicitly experimental: OCR of a
+-- handwritten/photographed form can misread digits, so every row carries a
+-- confidence score and a needs_review flag rather than being presented as
+-- an official result. See src/irev-ocr.js.
+CREATE TABLE IF NOT EXISTS real_irev_pu_results (
+  polling_unit_id TEXT PRIMARY KEY REFERENCES real_irev_polling_units(id),
+  election_id TEXT NOT NULL REFERENCES real_irev_elections(id),
+  party_votes TEXT NOT NULL,
+  total_votes INTEGER NOT NULL DEFAULT 0,
+  ocr_confidence REAL,
+  needs_review INTEGER NOT NULL DEFAULT 0,
+  review_reason TEXT,
+  extracted_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_real_irev_pu_results_election ON real_irev_pu_results(election_id);
 -- Private "rooms" (item #5): an access-code-gated space a campaign/party can
 -- use to keep their own running commentary on the same public IReV facts.
 -- No payment processing lives here yet -- is_paid just marks intent so a

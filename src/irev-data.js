@@ -49,12 +49,18 @@ function getJson(url) {
   });
 }
 
-function extFromContentType(contentType) {
+function extFromContentType(contentType, sourceUrl) {
   const ct = String(contentType || '').toLowerCase();
   if (ct.includes('pdf')) return '.pdf';
   if (ct.includes('jpeg') || ct.includes('jpg')) return '.jpg';
   if (ct.includes('png')) return '.png';
   if (ct.includes('gif')) return '.gif';
+  // INEC's result-document host often serves a generic content-type (e.g.
+  // "binary/octet-stream") even though the file itself is a real JPEG/PNG --
+  // fall back to the URL's own extension before giving up, so we don't lose
+  // the ability to OCR these documents later.
+  const urlExt = String(sourceUrl || '').toLowerCase().split('?')[0].match(/\.(jpe?g|png|gif|pdf)$/);
+  if (urlExt) return urlExt[1] === 'jpg' || urlExt[1] === 'jpeg' ? '.jpg' : `.${urlExt[1]}`;
   return '.bin';
 }
 
@@ -80,7 +86,7 @@ function archiveDocument(url, pollingUnitId) {
       });
       res.on('end', () => {
         const sha256 = hash.digest('hex');
-        const archivedPath = `${pollingUnitId.replace(/[^a-zA-Z0-9_-]/g, '_')}${extFromContentType(contentType)}`;
+        const archivedPath = `${pollingUnitId.replace(/[^a-zA-Z0-9_-]/g, '_')}${extFromContentType(contentType, url)}`;
         try {
           fs.writeFileSync(path.join(ARCHIVE_DIR, archivedPath), Buffer.concat(chunks));
           resolve({ sha256, bytes, contentType, archivedPath });
@@ -217,7 +223,13 @@ async function syncElection(electionId, { hashDocuments = true, onProgress, maxW
   const [election, lgaList] = await Promise.all([getElection(electionId), listLgasWithWards(electionId)]);
   const state_name = (election && election.state && election.state.name) || null;
   const full_name = (election && election.full_name) || null;
-  const election_type = (election && election.election_type_id) || null;
+  // INEC's election object has two different "type" fields: a plain integer
+  // `election_type_id` (e.g. 2) and a nested `election_type` object whose
+  // `_id` is the Mongo ObjectId used everywhere else (including the
+  // `/election-types` list the national-patterns page's dropdown is built
+  // from). We must store that ObjectId, not the bare integer, or category
+  // filtering on the national-patterns page silently matches nothing.
+  const election_type = (election && election.election_type && election.election_type._id) || null;
   const election_date = (election && election.election_date) || null;
   let puExpected = 0;
   let puUploaded = 0;
@@ -315,18 +327,18 @@ function listElectionSummaries() {
 
 // Rolls up every synced election of one category (e.g. "Presidential
 // election") across all 36 states + FCT so patterns can be compared
-// state-by-state — same idea as Mundx's statewide/national archive view, but
-// built only from coverage facts (PUs expected/uploaded, duplicate-image
-// flags) we actually have. We deliberately do NOT show party vote tallies
-// here: INEC's public IReV API only exposes scanned result-sheet images, not
-// pre-parsed vote figures, so any "who's leading" number would have to come
-// from OCR-ing handwritten/scanned forms — a real accuracy risk for an
-// election app. That remains a clearly-labelled future phase, not this view.
+// state-by-state — same idea as Mundx's statewide/national archive view.
+// Coverage facts (PUs expected/uploaded, duplicate-image flags) always come
+// from the real sync; the per-state "leading party" figure is OCR-derived
+// (see src/irev-ocr.js) and only appears once an admin has run extraction
+// for that state, so it's always paired with how many PUs it's based on.
 function nationalCoverage(electionType) {
+  const irevOcr = require('./irev-ocr'); // lazy to avoid a load-order cycle
   const rows = db.prepare('SELECT * FROM real_irev_elections WHERE election_type = ? ORDER BY state_name').all(electionType);
   const states = rows.map((e) => {
     const dupes = duplicateFlags(e.id);
     const coveragePct = e.pu_expected > 0 ? (e.pu_uploaded / e.pu_expected) * 100 : 0;
+    const tally = irevOcr.electionTally(e.id);
     return {
       id: e.id,
       state_name: e.state_name,
@@ -338,6 +350,9 @@ function nationalCoverage(electionType) {
       duplicate_groups: dupes.length,
       duplicate_pus: dupes.reduce((n, g) => n + g.polling_units.length, 0),
       last_synced_at: e.last_synced_at,
+      leading_party: tally && tally.winner ? tally.winner.code : null,
+      leading_party_pct: tally && tally.winner ? tally.winner.pct : null,
+      results_pu_processed: tally ? tally.puProcessed : 0,
     };
   }).sort((a, b) => b.coverage_pct - a.coverage_pct);
   const totals = states.reduce((acc, s) => {

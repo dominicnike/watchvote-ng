@@ -20,11 +20,23 @@ function renderElections(elections) {
         <p class="muted">${esc(e.state_name || '')}</p>
         <p>${fmt(e.pu_uploaded)}/${fmt(e.pu_expected)} polling units uploaded (${pct(e.pu_uploaded, e.pu_expected)})</p>
         <p class="muted" style="font-size:.8rem">Last synced: ${e.last_synced_at ? new Date(e.last_synced_at).toLocaleString() : '-'}</p>
+        <p class="winner-hint" data-winner-for="${esc(e.id)}" style="font-size:.85rem"></p>
         <a class="btn" style="padding:6px 10px;font-size:.85rem" href="#" data-id="${esc(e.id)}">View details</a>
       </div>`).join('')
     : '<p class="muted">No elections synced yet. An admin can trigger a sync from the situation-room dashboard.</p>';
 
   $('#elections').querySelectorAll('[data-id]').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); loadOverview(a.dataset.id); }));
+  elections.forEach((e) => loadWinnerHint(e.id));
+}
+
+// A quick "Leading: PARTY (xx%)" line on each election card, so the winner
+// is visible without opening "View details" — fetched lazily per card.
+async function loadWinnerHint(electionId) {
+  const tally = await api(`/api/real-irev/elections/${electionId}/tally`).catch(() => null);
+  const el = document.querySelector(`[data-winner-for="${CSS.escape(electionId)}"]`);
+  if (!el) return;
+  if (!tally || !tally.winner || tally.puProcessed === 0) { el.textContent = ''; return; }
+  el.innerHTML = `🏆 Leading: <strong>${esc(tally.winner.code)}</strong> (${tally.winner.pct}% of ${fmt(tally.totalVotes)} OCR-read votes)`;
 }
 
 let currentElectionId = null;
@@ -43,6 +55,8 @@ async function loadOverview(electionId) {
     <div class="stat ${duplicateFlags.length ? 'alert' : ''}"><div class="v">${duplicateFlags.reduce((n, g) => n + g.polling_units.length, 0)}</div><div class="l">Polling units with a duplicated image</div></div>`;
 
   $('#archive-link').href = `archive.html?election=${encodeURIComponent(electionId)}`;
+
+  await loadTally(electionId);
 
   const tbody = $('#lga-table tbody');
   tbody.innerHTML = lgas.map((l) => `<tr>
@@ -64,6 +78,29 @@ async function loadOverview(electionId) {
   $('#search-card').classList.remove('hidden');
   $('#pu-table tbody').innerHTML = '';
   wireDossierLinks();
+}
+
+async function loadTally(electionId) {
+  const tally = await api(`/api/real-irev/elections/${electionId}/tally`).catch(() => null);
+  if (!tally || !tally.winner || tally.puProcessed === 0) {
+    $('#winner-card').classList.add('hidden');
+    $('#winner-missing').classList.remove('hidden');
+    return;
+  }
+  $('#winner-missing').classList.add('hidden');
+  $('#winner-card').classList.remove('hidden');
+  const { winner, parties, totalVotes, puProcessed, puNeedsReview, puExpected } = tally;
+  $('#winner-headline').textContent = `${winner.code} leads with ${fmt(winner.votes)} votes (${winner.pct}%)` +
+    (winner.runnerUp ? `, ${fmt(winner.marginVotes)} ahead of ${winner.runnerUp.code}` : '');
+  $('#winner-review-note').textContent = ` Based on ${fmt(puProcessed)}/${fmt(puExpected)} polling units read so far` +
+    (puNeedsReview ? `, ${fmt(puNeedsReview)} flagged for manual review.` : '.');
+  const max = Math.max(0.0001, ...parties.map((p) => p.votes));
+  $('#winner-bars').innerHTML = parties.map((p) => `
+    <div class="bar-row" style="grid-template-columns:70px 1fr 140px">
+      <span>${esc(p.code)}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${(p.votes / max) * 100}%"></div></div>
+      <strong>${fmt(p.votes)} <span class="muted">(${p.pct}%)</span></strong>
+    </div>`).join('');
 }
 
 function wireDossierLinks() {

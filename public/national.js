@@ -30,6 +30,7 @@ function renderStates(states) {
         <div style="font-size:.85rem">
           ${s.coverage_pct}% · ${fmt(s.pu_uploaded)}/${fmt(s.pu_expected)} PUs
           ${s.duplicate_groups ? ` · <span style="color:var(--red)">⚠ ${s.duplicate_groups} dup. groups</span>` : ''}
+          ${s.leading_party ? ` · 🏆 ${esc(s.leading_party)} leads (${s.leading_party_pct}%, ${fmt(s.results_pu_processed)} PUs OCR-read)` : ''}
           <br>
           <a href="real-results.html?election=${encodeURIComponent(s.id)}" target="_blank">results ↗</a>
           · <a href="archive.html?election=${encodeURIComponent(s.id)}" target="_blank">archive ↗</a>
